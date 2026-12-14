@@ -127,6 +127,9 @@ describe("ScanResultSchema / SyncResponseSchema", () => {
 describe("ManifestSchema", () => {
   const m = (over: Record<string, unknown> = {}) => ({
     eventId: "ev-1",
+    publicKey: "pk",
+    policy: "single_entry",
+    gate: { gateId: "g-1", zone: null, direction: "in" },
     cursor: "",
     nextCursor: "abc123",
     tickets: [
@@ -138,6 +141,11 @@ describe("ManifestSchema", () => {
   it("acepta manifiesto válido (también sin boletos)", () => {
     expect(ManifestSchema.safeParse(m()).success).toBe(true);
     expect(ManifestSchema.safeParse(m({ tickets: [] })).success).toBe(true);
+    expect(ManifestSchema.safeParse(m({ gate: null })).success).toBe(true);
+  });
+  it("exige publicKey y policy válida", () => {
+    expect(ManifestSchema.safeParse(m({ publicKey: undefined })).success).toBe(false);
+    expect(ManifestSchema.safeParse(m({ policy: "x" })).success).toBe(false);
   });
   it("rechaza status inválido, nextCursor vacío y fecha mala", () => {
     const bad = { ticketId: "t", zona: "Z", status: "pending", updatedAt: "2026-05-01T08:00:00Z" };

@@ -1,4 +1,4 @@
-import express, { type ErrorRequestHandler, type Express } from "express";
+import express, { type ErrorRequestHandler, type Express, type RequestHandler } from "express";
 import helmet from "helmet";
 import { API_VERSION } from "@syncpulse/shared";
 import { isDbUp, type Db, type Queryable } from "./db.js";
@@ -14,12 +14,34 @@ export interface AppDeps {
   adminKey?: string | undefined;
   /** Reloj inyectable (desfase de dispositivos, `resolved_at`); por defecto la hora real. */
   now?: (() => Date) | undefined;
+  /** Origen web permitido (`WEB_ORIGIN`); sin él no se emiten cabeceras CORS. */
+  webOrigin?: string | undefined;
 }
 
-export function createApp({ db, orm, pairingKey, adminKey, now }: AppDeps): Express {
+/** CORS mínimo para un único origen (incluye preflight). */
+function corsFor(origin: string): RequestHandler {
+  return (req, res, next) => {
+    res.append("Vary", "Origin");
+    if (req.headers.origin === origin) {
+      res.set("Access-Control-Allow-Origin", origin);
+      res.set("Access-Control-Expose-Headers", "Idempotent-Replay");
+      if (req.method === "OPTIONS") {
+        res.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        res.set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key");
+        res.set("Access-Control-Max-Age", "600");
+        res.status(204).end();
+        return;
+      }
+    }
+    next();
+  };
+}
+
+export function createApp({ db, orm, pairingKey, adminKey, now, webOrigin }: AppDeps): Express {
   const app = express();
   app.disable("x-powered-by");
   app.use(helmet());
+  if (webOrigin) app.use(corsFor(webOrigin));
   app.use(express.json({ limit: "1mb" }));
 
   app.get("/health", async (_req, res) => {

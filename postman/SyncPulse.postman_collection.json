@@ -82,7 +82,7 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test(\"200 con boletos\", () => { pm.response.to.have.status(200); const b = pm.response.json(); pm.expect(b.tickets).to.be.an(\"array\").that.is.not.empty; pm.collectionVariables.set(\"nextCursor\", b.nextCursor); });"
+              "pm.test(\"200 con boletos\", () => { pm.response.to.have.status(200); const b = pm.response.json(); pm.expect(b.tickets).to.be.an(\"array\").that.is.not.empty; pm.expect(b.publicKey).to.be.a(\"string\").that.is.not.empty; pm.expect(b.policy).to.be.a(\"string\"); pm.expect(b).to.have.property(\"gate\"); pm.collectionVariables.set(\"nextCursor\", b.nextCursor); });"
             ]
           }
         }

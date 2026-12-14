@@ -10,7 +10,7 @@ import {
 } from "@syncpulse/shared";
 import { currentDevice, deviceAuth, generateDeviceToken, hashToken, safeEqual } from "./auth.js";
 import type { Db } from "./db.js";
-import { devices, gates, tickets } from "./schema.js";
+import { devices, events, gates, tickets } from "./schema.js";
 import { createConflictsRouter } from "./conflicts/routes.js";
 import { createStatsRouter } from "./stats.js";
 import { createSyncRouter } from "./sync.js";
@@ -98,6 +98,15 @@ export function createApiRouter({
           return;
         }
         const { since } = parsedQuery(ManifestQuerySchema, res);
+        const [event] = await orm.select().from(events).where(eq(events.id, eventId)).limit(1);
+        if (!event) {
+          res.status(404).json({ error: "not_found" });
+          return;
+        }
+        const deviceGateId = currentDevice(res).gateId;
+        const [gate] = deviceGateId
+          ? await orm.select().from(gates).where(eq(gates.id, deviceGateId)).limit(1)
+          : [];
         const cursor = since ?? "0";
         const rows = await orm
           .select()
@@ -107,6 +116,11 @@ export function createApiRouter({
         const last = rows.at(-1);
         const body: Manifest = {
           eventId,
+          publicKey: event.publicKey,
+          policy: event.policy,
+          gate: gate
+            ? { gateId: gate.id, zone: gate.zone, direction: gate.direction ?? "in" }
+            : null,
           cursor,
           nextCursor: last ? last.updatedSeq.toString() : cursor,
           tickets: rows.map((t) => ({
