@@ -36,13 +36,14 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - Ramas nombradas por lo que construyen; Conventional Commits en español, sin atribución a herramientas. Detalle en `CONTRIBUTING.md`.
 - Rama sugerida por fase pendiente:
 
-| Fase                  | Rama                                                         |
-| --------------------- | ------------------------------------------------------------ |
-| 1 — Contrato          | `feature/contrato-compartido` (Zod, HLC), `feature/firma-qr` |
-| 2 — Modelo/manifiesto | `feature/modelo-datos`, `feature/manifiesto`                 |
-| 3 — Sync              | `feature/sync-idempotente`                                   |
-| 4 — Conflictos        | `feature/resolucion-conflictos`                              |
-| 5 — Simulador         | `feature/simulador`                                          |
+| Fase                  | Rama                                                                        |
+| --------------------- | --------------------------------------------------------------------------- |
+| 1 — Contrato          | `feature/contrato-compartido` (Zod, HLC), `feature/firma-qr`                |
+| 2 — Modelo/manifiesto | `feature/modelo-datos`, `feature/manifiesto`                                |
+| 3 — Sync              | `feature/sync-idempotente`                                                  |
+| 4 — Conflictos        | `feature/resolucion-conflictos`                                             |
+| 5 — Simulador         | `feature/simulador`                                                         |
+| 6 — Frontend          | `feature/manifiesto-puerta`, `feature/web-puerta`, `feature/web-supervisor` |
 
 ### Flujo de trabajo — tareas
 
@@ -158,9 +159,56 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - **CLI** con `node:util parseArgs`: `npm run sim -- [opciones]` (congreso genérico parametrizable) y `npm run demo -- <escenario>|all|--list`.
 - **Postman**: `postman/SyncPulse.postman_collection.json` (v2.1) con health, pair, manifest, sync, sync repetido (mismo `Idempotency-Key` → `Idempotent-Replay`), conflicts, resolve y stats, con tests de estado; `scanId` UUID v7 generado en pre-request. `npm run postman:env` escribe `postman/SyncPulse.local.postman_environment.json` (ignorado en git) con `baseUrl`, token de seed, `adminKey` y QR válidos del seed; se versiona una plantilla sin secretos.
 
+### Fase 6 — Frontend (`apps/web`): PWA de puerta + panel de supervisor
+
+Objetivo: una puerta real en el navegador (móvil/tablet) que parea, descarga el manifiesto, escanea y valida **sin red**, encola y sincroniza lotes idempotentes; y un panel de supervisor con stats en vivo y resolución de conflictos. Todo usando `packages/shared` (esquemas, `verifyQr`, HLC).
+
+**6.0 — Backend: lo que la puerta necesita** (`feature/manifiesto-puerta`, apilada sobre `feature/simulador` hasta que se fusione el PR #9)
+
+- [ ] `uuidv7()` en shared con `globalThis.crypto.getRandomValues` (Node y navegador) + tests; el simulador y el helper de tests del servidor lo reutilizan
+- [ ] `ManifestSchema` gana `publicKey` (clave Ed25519 cruda base64url), `policy` y `gate` (`{ gateId, zone|null, direction } | null`, la puerta del dispositivo autenticado); servidor, simulador y colección de Postman al día + tests
+- [ ] CORS opcional en el servidor (`WEB_ORIGIN`; sin variable, sin CORS) para servir la web desde otro origen; en desarrollo se usa el proxy de Vite
+
+**6.1 — Base de `apps/web`** (`feature/web-puerta`)
+
+- [ ] Workspace `@syncpulse/web`: Vite 8 + React 19 + TS estricto + Tailwind v4; proxy `/api` → `http://localhost:3000`; `npm run web` en la raíz
+- [ ] Integración en el monorepo: referencia en `tsconfig.json`, ESLint (react-hooks), Vitest (`apps/web/test`, entorno `jsdom` solo para web) y CI en verde
+- [ ] Rutas `/puerta` y `/supervisor` (React Router) con layout mínimo
+
+**6.2 — Puerta offline** (`feature/web-puerta`)
+
+- [ ] Dexie (`db.ts`): `device` (fila única: deviceId, eventId, gateId, token, publicKey, policy, gate, cursor, hlc), `tickets` (ticketId PK, zona, status), `scans` (scanId PK, record, veredicto local, estado `pending|sending|synced`, resultado del servidor), `batches` (batchId PK, scanIds, cuerpo exacto, intentos) + tests con `fake-indexeddb`
+- [ ] Pantalla de pareo: URL base, `pairingKey`, `eventId`, `gateId`, nombre → guarda token en Dexie (nunca en localStorage); botón «desparear» borra todo
+- [ ] Manifiesto: descarga incremental con `since=cursor` al parear, al volver la red y cada 60 s; aplica altas/revocaciones en `tickets`
+- [ ] Validación local pura (`verdict.ts`): `verifyQr` → firma/evento; boleto desconocido, revocado, otra zona (si `gate.zone`), ya escaneado en esta puerta → veredicto `OK | YA_ESCANEADO | REVOCADO | QR_INVALIDO | OTRA_ZONA | DESCONOCIDO` + tests
+- [ ] Escaneo: cámara con `BarcodeDetector` nativo y respaldo `@zxing/browser` (carga diferida) + campo manual «pegar QR» (demo y tests); pantalla completa verde/ámbar/rojo con sonido/vibración; todo escaneo se guarda (también los rechazados localmente, el servidor decide)
+- [ ] `ScanRecord` con `uuidv7()`, `scannedAt` local y HLC (`tick` de shared, persistido en `device`)
+- [ ] Sync (`sync.ts`): con red, arma lotes ≤ 200 de `pending`, **persiste el lote antes de enviarlo** (mismo `batchId` y cuerpo en cada reintento, para no provocar 422), `Idempotency-Key = batchId`, reintento con backoff ante error de red/5xx, aplica `results` a `scans`; 401 → «dispositivo revocado» y detiene el sync + tests con `fetch` simulado (incluye respuesta perdida → reintento → `Idempotent-Replay`)
+- [ ] Barra de estado: online/offline, pendientes, último sync, contador de `FLAGGED`/`DUPLICATE_LOST` devueltos por el servidor
+- [ ] Service Worker (`vite-plugin-pwa` si es compatible con Vite 8; si no, SW propio que precachea el build): la app abre sin red; la API nunca se cachea (los datos viven en Dexie); manifest PWA instalable
+
+**6.3 — Panel de supervisor** (`feature/web-supervisor`, desde `dev` con el PR #9 fusionado)
+
+- [ ] Acceso con `ADMIN_KEY` + `eventId` (en `sessionStorage`); 401 vuelve al acceso
+- [ ] Stats con sondeo cada 5 s (`EventStatsSchema`): KPIs (admitidos, pendientes, flagged, conflictos abiertos, dentro/aforo), tabla por puerta, ingresos por minuto (barras SVG propias, sin librería), dispositivos con último sync y desfase de reloj
+- [ ] Conflictos abiertos: lista con tipo y escaneos implicados (puerta, hora corregida, HLC) y acciones aprobar/denegar con nota (`ResolveConflictRequestSchema`)
+- [ ] Tests de componentes clave (Testing Library) con respuestas de los esquemas de shared
+
+**6.4 — Cierre**
+
+- [ ] E2E Playwright: servidor + seed reales; parear `gate-a`, cortar red (`context.setOffline`), escanear 3 QR del seed (uno repetido), volver a la red → 2 `ACCEPTED`, 1 duplicado local; el panel muestra 2 admitidos
+- [ ] README: sección «Frontend» (cómo abrir puerta y supervisor, usar QR del seed con `npm run postman:env`) y captura; `docs/PLAN.md` al día
+
+#### Diseño Fase 6
+
+- **Fuente de verdad**: el servidor decide (`ACCEPTED`/`FLAGGED`…); el veredicto local solo sirve para dejar pasar o no en el momento. Un veredicto local `OK` puede volver como `DUPLICATE_LOST`/`FLAGGED` (otra puerta offline ganó): se muestra en la barra de estado, no se «revierte» la entrada.
+- **Sin duplicar lógica**: esquemas, `verifyQr`, `importQrPublicKey`, `tick`/`formatHlc`, `MAX_SCANS_PER_BATCH` salen de `@syncpulse/shared`; la web consume `src/` por la condición `development` en Vite.
+- **Secretos**: token de dispositivo solo en IndexedDB; `ADMIN_KEY` solo en `sessionStorage`; nada en `localStorage` ni en la URL.
+- **Fuera de alcance**: servir `apps/web/dist` desde Express, i18n, multi-evento por dispositivo, códigos de pareo por evento.
+
 ### Después
 
-- [ ] Frontend React + IndexedDB (Dexie) + Service Worker usando `packages/shared`
+- [ ] Servir la web desde el servidor en producción (o despliegue estático) y tag `v0.6.0`
 
 ## Verificación global
 
@@ -211,3 +259,4 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
   - Desviaciones: (a) «respuesta idéntica» se compara por **contenido** (JSON con claves ordenadas), no por bytes: `idempotency_keys.response` es `jsonb` y Postgres reordena las claves (p. ej. `reason` antes de `status`). (b) Los dispositivos virtuales no descargan el manifiesto (solo el escenario 5 lo hace); no verifican el QR offline (el servidor revalida cada firma). (c) La revocación de dispositivos/boletos en los escenarios 5 y 8 se hace con `UPDATE` directo (no hay endpoint de revocación todavía). (d) Los escenarios corren con tamaños propios (`defaults`) y el test los reduce (`congreso` 120×3 puertas, `carrera` 12, `taller` 24/aforo 20, `respuesta-perdida` 12/lote 5); con `--chaos clock-skew` el escenario 4 conserva su desfase fijo de 5 min. (e) Invariantes en todo informe: 0 perdidos (entregados con 200 que falten en la respuesta o en `scans`), 0 admisiones dobles, reintentos idénticos con `Idempotent-Replay`, ningún `REPLAY` guardado; los lotes que reciben 401 (escenario 8) no cuentan como entregados.
   - Postman: `postman/SyncPulse.postman_collection.json` (v2.1) + plantilla `SyncPulse.postman_environment.json`; `npm run postman:env` siembra la BD de desarrollo y escribe `postman/SyncPulse.local.postman_environment.json` (ignorado por git) con tokens `seed-token-dev-a/b`, `ADMIN_KEY`/`PAIRING_KEY` del `.env` y QR del seed (`tkt-0001`, `tkt-0002`, revocado `tkt-0050`); con `--template` regenera la plantilla. Los asserts de la colección toleran ejecuciones repetidas (los boletos del seed no se reinician). Verificado contra el servidor real con un arnés propio (sin Postman CLI): estados HTTP y reintento idempotente OK.
   - CI ejecuta además `npm run demo -- all`.
+- PR #9 (`feature/simulador` → `dev`) abierto el 2026-12-14; pendiente de revisión y fusión por el usuario.
