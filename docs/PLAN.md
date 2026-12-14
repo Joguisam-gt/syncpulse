@@ -70,15 +70,15 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 
 ### Fase 1 — Contrato compartido
 
-- [ ] Añadir Zod a `packages/shared`
-- [ ] Esquema `ScanRecord` (scanId UUID v7, deviceId, gateId, ticketId, scannedAt, hlc) + tests
-- [ ] Esquema `SyncBatch` (batchId, deviceId, clock info, scans[]) + tests
-- [ ] Esquema `ScanResult` (scanId + `ACCEPTED|REPLAY|DUPLICATE_LOST|REJECTED|FLAGGED` + motivo) + tests
-- [ ] Esquema `Manifest` (tickets válidos/revocados + cursor) + tests
+- [x] Añadir Zod a `packages/shared`
+- [x] Esquema `ScanRecord` (scanId UUID v7, deviceId, gateId, ticketId, scannedAt, hlc) + tests
+- [x] Esquema `SyncBatch` (batchId, deviceId, clock info, scans[]) + tests
+- [x] Esquema `ScanResult` (scanId + `ACCEPTED|REPLAY|DUPLICATE_LOST|REJECTED|FLAGGED` + motivo) + tests
+- [x] Esquema `Manifest` (tickets válidos/revocados + cursor) + tests
 - [ ] Formato del payload QR (`ticketId`, `eventId`, `zona`) y codificación
 - [ ] Firma y verificación Ed25519 del QR (node:crypto / WebCrypto) + tests (válido, alterado, clave errónea)
-- [ ] Utilidad HLC (tick/receive/compare) + tests
-- [ ] Middleware de validación Zod en el servidor (400 con detalles)
+- [x] Utilidad HLC (tick/receive/compare) + tests
+- [x] Middleware de validación Zod en el servidor (400 con detalles)
 
 ### Fase 2 — Modelo y manifiesto
 
@@ -135,3 +135,6 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - `typecheck` = `tsc -b` (emite `dist/` incremental) + `tsc -p apps/server/test` (los tests no son proyecto compuesto).
 - `/health` devuelve además `api: "v1"`. El servidor recibe la BD por inyección (`createApp({ db })`).
 - `esbuild` tiene un postinstall pendiente de aprobar (`npm approve-scripts`); tsx funciona igual con el binario opcional.
+- **HLC como string ordenable**: `wallMs(13)-counter(6)-nodeId` (nodeId `[A-Za-z0-9_-]{1,64}`); el orden lexicográfico coincide con `compare`. Funciones puras (`tick`, `receive`) con reloj inyectado; el contador desborda con `RangeError` en 999999.
+- **Lote**: máximo 500 escaneos (`MAX_SCANS_PER_BATCH`), todos con el `deviceId` del lote; `scanId` exige UUID v7, `batchId` UUID cualquiera. `reason` obligatorio en `REJECTED`/`FLAGGED`.
+- **Validación**: `validateBody` reemplaza `req.body` por el valor parseado; `validateQuery` lo deja en `res.locals.query` (en Express 5 `req.query` es de solo lectura), se lee con `parsedQuery(schema, res)`. Error 400 `{ error: "validation_error", details: [{ path, message }] }`.
