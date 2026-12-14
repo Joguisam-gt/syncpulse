@@ -6,3 +6,4 @@ export * from "./scan-record.js";
 export * from "./sync-batch.js";
 export * from "./scan-result.js";
 export * from "./manifest.js";
+export * from "./qr.js";
