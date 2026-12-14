@@ -36,14 +36,14 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - Ramas nombradas por lo que construyen; Conventional Commits en español, sin atribución a herramientas. Detalle en `CONTRIBUTING.md`.
 - Rama sugerida por fase pendiente:
 
-| Fase                  | Rama                                                                        |
-| --------------------- | --------------------------------------------------------------------------- |
-| 1 — Contrato          | `feature/contrato-compartido` (Zod, HLC), `feature/firma-qr`                |
-| 2 — Modelo/manifiesto | `feature/modelo-datos`, `feature/manifiesto`                                |
-| 3 — Sync              | `feature/sync-idempotente`                                                  |
-| 4 — Conflictos        | `feature/resolucion-conflictos`                                             |
-| 5 — Simulador         | `feature/simulador`                                                         |
-| 6 — Frontend          | `feature/manifiesto-puerta`, `feature/web-puerta`, `feature/web-supervisor` |
+| Fase                    | Rama                                                                 |
+| ----------------------- | -------------------------------------------------------------------- |
+| 1 — Contrato            | `feature/contrato-compartido` (Zod, HLC), `feature/firma-qr`         |
+| 2 — Modelo/manifiesto   | `feature/modelo-datos`, `feature/manifiesto`                         |
+| 3 — Sync                | `feature/sync-idempotente`                                           |
+| 4 — Conflictos          | `feature/resolucion-conflictos`                                      |
+| 5 — Simulador           | `feature/simulador`                                                  |
+| 6 — Backend para la web | `feature/manifiesto-puerta` (el frontend va en `syncpulse_frontend`) |
 
 ### Flujo de trabajo — tareas
 
@@ -51,7 +51,7 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - [x] Ramas `dev` (desde `main`) y `chore/flujo-de-trabajo` (desde `dev`)
 - [x] CI GitHub Actions (Node 22, Postgres 16 como servicio) + plantilla de PR
 - [x] `CONTRIBUTING.md`, `LICENSE` (MIT), ADR 0001, README con diagrama, escenarios y roadmap
-- [x] Crear repo remoto (`mrDesing502/syncpulse`), push de `main`/`dev`, proteger ramas; cambiar `OWNER` en el badge del README; PR `chore/flujo-de-trabajo` → `dev`
+- [x] Crear repo remoto (`mrDesing502/syncpulse`, renombrado a `mrDesing502/syncpulse_backend` el 2026-12-14), push de `main`/`dev`, proteger ramas; cambiar `OWNER` en el badge del README; PR `chore/flujo-de-trabajo` → `dev`
 
 ## Fases
 
@@ -159,7 +159,9 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - **CLI** con `node:util parseArgs`: `npm run sim -- [opciones]` (congreso genérico parametrizable) y `npm run demo -- <escenario>|all|--list`.
 - **Postman**: `postman/SyncPulse.postman_collection.json` (v2.1) con health, pair, manifest, sync, sync repetido (mismo `Idempotency-Key` → `Idempotent-Replay`), conflicts, resolve y stats, con tests de estado; `scanId` UUID v7 generado en pre-request. `npm run postman:env` escribe `postman/SyncPulse.local.postman_environment.json` (ignorado en git) con `baseUrl`, token de seed, `adminKey` y QR válidos del seed; se versiona una plantilla sin secretos.
 
-### Fase 6 — Frontend (`apps/web`): PWA de puerta + panel de supervisor
+### Fase 6 — Frontend: PWA de puerta + panel de supervisor
+
+> **Decisión (2026-12-14):** el frontend vive en un repo aparte (`mrDesing502/syncpulse_frontend`, por crear), igual que en los otros proyectos del usuario (`X_Backend` / `X_frontend`). Este repo es `syncpulse_backend` y solo hace el bloque 6.0. Los bloques 6.1–6.4 quedan aquí como diseño de referencia para el repo de frontend; donde dicen `apps/web` o «en el monorepo», leer «en el repo de frontend». Pendiente: cómo consume el frontend `@syncpulse/shared` (paquete publicado en GitHub Packages, submódulo/copia generada o `npm install` desde git); decidirlo al crear ese repo.
 
 Objetivo: una puerta real en el navegador (móvil/tablet) que parea, descarga el manifiesto, escanea y valida **sin red**, encola y sincroniza lotes idempotentes; y un panel de supervisor con stats en vivo y resolución de conflictos. Todo usando `packages/shared` (esquemas, `verifyQr`, HLC).
 
