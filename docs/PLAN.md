@@ -82,10 +82,10 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 
 ### Fase 2 — Modelo y manifiesto
 
-- [ ] Drizzle ORM + drizzle-kit configurados contra Postgres de Docker
-- [ ] Tablas `events`, `gates`, `devices`, `tickets`
-- [ ] Tablas `scans` (PK `scan_id`), `checkins` (UNIQUE por boleto/política), `conflicts`, `idempotency_keys`
-- [ ] Migraciones versionadas + script `db:migrate`
+- [x] Drizzle ORM + drizzle-kit configurados contra Postgres de Docker
+- [x] Tablas `events`, `gates`, `devices`, `tickets`
+- [x] Tablas `scans` (PK `scan_id`), `checkins` (UNIQUE por boleto/política), `conflicts`, `idempotency_keys`
+- [x] Migraciones versionadas + script `db:migrate`
 - [ ] Seed reproducible (evento, puertas, dispositivos, boletos firmados) + script `db:seed`
 - [ ] `POST /api/v1/devices/pair` → token de dispositivo
 - [ ] Auth por token de dispositivo (middleware) + revocación
@@ -139,3 +139,8 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - **Lote**: máximo 500 escaneos (`MAX_SCANS_PER_BATCH`), todos con el `deviceId` del lote; `scanId` exige UUID v7, `batchId` UUID cualquiera. `reason` obligatorio en `REJECTED`/`FLAGGED`.
 - **Validación**: `validateBody` reemplaza `req.body` por el valor parseado; `validateQuery` lo deja en `res.locals.query` (en Express 5 `req.query` es de solo lectura), se lee con `parsedQuery(schema, res)`. Error 400 `{ error: "validation_error", details: [{ path, message }] }`.
 - **QR**: `SP1.<payload>.<firma>`; payload = base64url del JSON `{ v: 1, ticketId, eventId, zona }` (objeto estricto); firma Ed25519 (WebCrypto, sirve en Node y navegador) sobre los bytes ASCII de `SP1.<payload>`, así no hay que canonicalizar JSON. `verifyQr` comprueba la firma antes de parsear y devuelve `malformed | bad_signature | invalid_payload | wrong_event` (con `expectedEventId`). Clave pública cruda base64url (para puertas); privada PKCS#8 base64url (solo servidor, por env en Fase 2).
+- **Esquema (Fase 2)**: `apps/server/src/schema.ts`; migraciones en `apps/server/drizzle/` (`db:generate`, `db:migrate` con migrador programático + tsx). IDs de evento/puerta/dispositivo/boleto son `text` (los esquemas de shared los definen como strings). Enums de Postgres: `scan_status` importa `SCAN_STATUSES` de shared; `event_policy` y `conflict_kind` viven en `schema.ts`.
+- **Cursor del manifiesto**: `tickets.updated_seq` (bigint) consume la secuencia `tickets_seq` vía trigger en INSERT/UPDATE (migración 0001); `since=cursor` filtra `updated_seq > cursor`. Caveat: con transacciones concurrentes el orden de commit puede diferir del de secuencia; mitigar en el manifiesto (margen/relectura) si hace falta.
+- **`checkins` UNIQUE(event_id, ticket_id, slot)**: `slot` lo calcula la política (`entry`, `checkpoint:<orden>`, `in:<n>`); así un boleto solo tiene un ganador por hueco. `scan_id` también único en `checkins`.
+- **Dispositivos**: `devices.token_hash` = SHA-256 hex del token (único); el token en claro nunca se guarda. `scans.ticket_id` sin FK (se registran QRs desconocidos); `conflicts.scan_ids` es `uuid[]` sin FK.
+- `typecheck` incluye `apps/server/tsconfig.tools.json` (drizzle.config.ts y scripts/); CI ejecuta `npm run db:migrate` antes de los tests.

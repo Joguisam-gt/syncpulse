@@ -12,12 +12,14 @@
   "scripts": {
     "dev": "npm run dev -w @syncpulse/server",
     "build": "tsc -b",
-    "typecheck": "tsc -b && tsc -p apps/server/test && tsc -p packages/shared/test",
+    "typecheck": "tsc -b && tsc -p apps/server/test && tsc -p apps/server/tsconfig.tools.json && tsc -p packages/shared/test",
     "test": "vitest run",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "db:up": "docker compose up -d",
-    "db:down": "docker compose down"
+    "db:down": "docker compose down",
+    "db:generate": "npm run db:generate -w @syncpulse/server",
+    "db:migrate": "npm run db:migrate -w @syncpulse/server"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
