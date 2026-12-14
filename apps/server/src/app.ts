@@ -2,6 +2,7 @@ import express, { type ErrorRequestHandler, type Express, type RequestHandler } 
 import helmet from "helmet";
 import { API_VERSION } from "@syncpulse/shared";
 import { isDbUp, type Db, type Queryable } from "./db.js";
+import { authLimiter, type RateLimits } from "./rate-limit.js";
 import { createApiRouter } from "./routes.js";
 
 export interface AppDeps {
@@ -16,6 +17,10 @@ export interface AppDeps {
   now?: (() => Date) | undefined;
   /** Origen web permitido (`WEB_ORIGIN`); sin él no se emiten cabeceras CORS. */
   webOrigin?: string | undefined;
+  /** Límites de peticiones; por defecto `DEFAULT_RATE_LIMITS`, `false` desactiva cada uno. */
+  rateLimits?: RateLimits | undefined;
+  /** Valor de `trust proxy` de Express (`TRUST_PROXY`); por defecto desactivado. */
+  trustProxy?: boolean | number | string | undefined;
 }
 
 /** CORS mínimo para un único origen (incluye preflight). */
@@ -37,9 +42,19 @@ function corsFor(origin: string): RequestHandler {
   };
 }
 
-export function createApp({ db, orm, pairingKey, adminKey, now, webOrigin }: AppDeps): Express {
+export function createApp({
+  db,
+  orm,
+  pairingKey,
+  adminKey,
+  now,
+  webOrigin,
+  rateLimits = {},
+  trustProxy = false,
+}: AppDeps): Express {
   const app = express();
   app.disable("x-powered-by");
+  app.set("trust proxy", trustProxy);
   app.use(helmet());
   if (webOrigin) app.use(corsFor(webOrigin));
   app.use(express.json({ limit: "1mb" }));
@@ -49,7 +64,18 @@ export function createApp({ db, orm, pairingKey, adminKey, now, webOrigin }: App
     res.status(up ? 200 : 503).json({ status: "ok", db: up ? "up" : "down", api: API_VERSION });
   });
 
-  if (orm) app.use(`/api/${API_VERSION}`, createApiRouter({ orm, pairingKey, adminKey, now }));
+  if (orm) {
+    app.use(
+      `/api/${API_VERSION}`,
+      createApiRouter({
+        orm,
+        pairingKey,
+        adminKey,
+        now,
+        authLimiter: authLimiter(rateLimits.auth),
+      }),
+    );
+  }
 
   app.use((_req, res) => {
     res.status(404).json({ error: "not_found" });

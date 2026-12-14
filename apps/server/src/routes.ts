@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, gt } from "drizzle-orm";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import {
   ManifestQuerySchema,
   PairRequestSchema,
@@ -24,67 +24,79 @@ export interface RouteDeps {
   adminKey?: string | undefined;
   /** Reloj inyectable (tests). */
   now?: (() => Date) | undefined;
+  /** Limitador de intentos fallidos por IP (pareo y supervisor); por defecto ninguno. */
+  authLimiter?: RequestHandler | undefined;
 }
+
+const noLimit: RequestHandler = (_req, _res, next) => {
+  next();
+};
 
 export function createApiRouter({
   orm,
   pairingKey,
   adminKey,
   now = () => new Date(),
+  authLimiter = noLimit,
 }: RouteDeps): Router {
   const router = Router();
 
-  router.post("/devices/pair", validateBody(PairRequestSchema), async (req, res, next) => {
-    try {
-      if (!pairingKey) {
-        res.status(503).json({ error: "pairing_disabled" });
-        return;
-      }
-      const body = req.body as PairRequest;
-      if (!safeEqual(body.pairingKey, pairingKey)) {
-        res.status(401).json({ error: "invalid_pairing_key" });
-        return;
-      }
-      if (body.gateId !== undefined) {
-        const [gate] = await orm
-          .select({ id: gates.id })
-          .from(gates)
-          .where(and(eq(gates.id, body.gateId), eq(gates.eventId, body.eventId)))
-          .limit(1);
-        if (!gate) {
-          res.status(404).json({ error: "gate_not_found" });
+  router.post(
+    "/devices/pair",
+    authLimiter,
+    validateBody(PairRequestSchema),
+    async (req, res, next) => {
+      try {
+        if (!pairingKey) {
+          res.status(503).json({ error: "pairing_disabled" });
           return;
         }
-      }
-      const token = generateDeviceToken();
-      const deviceId = randomUUID();
-      try {
-        await orm.insert(devices).values({
-          id: deviceId,
+        const body = req.body as PairRequest;
+        if (!safeEqual(body.pairingKey, pairingKey)) {
+          res.status(401).json({ error: "invalid_pairing_key" });
+          return;
+        }
+        if (body.gateId !== undefined) {
+          const [gate] = await orm
+            .select({ id: gates.id })
+            .from(gates)
+            .where(and(eq(gates.id, body.gateId), eq(gates.eventId, body.eventId)))
+            .limit(1);
+          if (!gate) {
+            res.status(404).json({ error: "gate_not_found" });
+            return;
+          }
+        }
+        const token = generateDeviceToken();
+        const deviceId = randomUUID();
+        try {
+          await orm.insert(devices).values({
+            id: deviceId,
+            eventId: body.eventId,
+            gateId: body.gateId ?? null,
+            name: body.name,
+            tokenHash: hashToken(token),
+          });
+        } catch (err) {
+          // 23503 = foreign_key_violation: el evento no existe.
+          if ((err as { cause?: { code?: string } }).cause?.code === "23503") {
+            res.status(404).json({ error: "event_not_found" });
+            return;
+          }
+          throw err;
+        }
+        const out: PairResponse = {
+          deviceId,
           eventId: body.eventId,
           gateId: body.gateId ?? null,
-          name: body.name,
-          tokenHash: hashToken(token),
-        });
+          token,
+        };
+        res.status(201).set("Cache-Control", "no-store").json(out);
       } catch (err) {
-        // 23503 = foreign_key_violation: el evento no existe.
-        if ((err as { cause?: { code?: string } }).cause?.code === "23503") {
-          res.status(404).json({ error: "event_not_found" });
-          return;
-        }
-        throw err;
+        next(err);
       }
-      const out: PairResponse = {
-        deviceId,
-        eventId: body.eventId,
-        gateId: body.gateId ?? null,
-        token,
-      };
-      res.status(201).set("Cache-Control", "no-store").json(out);
-    } catch (err) {
-      next(err);
-    }
-  });
+    },
+  );
 
   router.get(
     "/events/:id/manifest",
@@ -138,8 +150,8 @@ export function createApiRouter({
   );
 
   router.use(createSyncRouter(orm, now));
-  router.use(createConflictsRouter({ orm, adminKey, now }));
-  router.use(createStatsRouter({ orm, adminKey, now }));
+  router.use(createConflictsRouter({ orm, adminKey, now, authLimiter }));
+  router.use(createStatsRouter({ orm, adminKey, now, authLimiter }));
 
   return router;
 }

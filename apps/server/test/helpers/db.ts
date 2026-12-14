@@ -45,6 +45,8 @@ export function createTestContext(options: TestContextOptions = {}): TestContext
     orm,
     pairingKey: TEST_PAIRING_KEY,
     adminKey: TEST_ADMIN_KEY,
+    // Sin límites de peticiones: los tests de límites los activan con `makeApp`.
+    rateLimits: { auth: false },
     ...(options.now ? { now: options.now } : {}),
   };
   const app = createApp(base);
