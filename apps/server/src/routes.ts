@@ -1,0 +1,115 @@
+import { randomUUID } from "node:crypto";
+import { and, asc, eq, gt } from "drizzle-orm";
+import { Router } from "express";
+import {
+  ManifestQuerySchema,
+  PairRequestSchema,
+  type Manifest,
+  type PairRequest,
+  type PairResponse,
+} from "@syncpulse/shared";
+import { currentDevice, deviceAuth, generateDeviceToken, hashToken, safeEqual } from "./auth.js";
+import type { Db } from "./db.js";
+import { devices, gates, tickets } from "./schema.js";
+import { parsedQuery, validateBody, validateQuery } from "./validate.js";
+
+export interface RouteDeps {
+  orm: Db;
+  /** Clave de pareo; sin ella `POST /devices/pair` responde 503. */
+  pairingKey?: string | undefined;
+}
+
+export function createApiRouter({ orm, pairingKey }: RouteDeps): Router {
+  const router = Router();
+
+  router.post("/devices/pair", validateBody(PairRequestSchema), async (req, res, next) => {
+    try {
+      if (!pairingKey) {
+        res.status(503).json({ error: "pairing_disabled" });
+        return;
+      }
+      const body = req.body as PairRequest;
+      if (!safeEqual(body.pairingKey, pairingKey)) {
+        res.status(401).json({ error: "invalid_pairing_key" });
+        return;
+      }
+      if (body.gateId !== undefined) {
+        const [gate] = await orm
+          .select({ id: gates.id })
+          .from(gates)
+          .where(and(eq(gates.id, body.gateId), eq(gates.eventId, body.eventId)))
+          .limit(1);
+        if (!gate) {
+          res.status(404).json({ error: "gate_not_found" });
+          return;
+        }
+      }
+      const token = generateDeviceToken();
+      const deviceId = randomUUID();
+      try {
+        await orm.insert(devices).values({
+          id: deviceId,
+          eventId: body.eventId,
+          gateId: body.gateId ?? null,
+          name: body.name,
+          tokenHash: hashToken(token),
+        });
+      } catch (err) {
+        // 23503 = foreign_key_violation: el evento no existe.
+        if ((err as { cause?: { code?: string } }).cause?.code === "23503") {
+          res.status(404).json({ error: "event_not_found" });
+          return;
+        }
+        throw err;
+      }
+      const out: PairResponse = {
+        deviceId,
+        eventId: body.eventId,
+        gateId: body.gateId ?? null,
+        token,
+      };
+      res.status(201).set("Cache-Control", "no-store").json(out);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get(
+    "/events/:id/manifest",
+    deviceAuth(orm),
+    validateQuery(ManifestQuerySchema),
+    async (req, res, next) => {
+      try {
+        const eventId = req.params["id"];
+        if (currentDevice(res).eventId !== eventId) {
+          res.status(403).json({ error: "forbidden" });
+          return;
+        }
+        const { since } = parsedQuery(ManifestQuerySchema, res);
+        const cursor = since ?? "0";
+        const rows = await orm
+          .select()
+          .from(tickets)
+          .where(and(eq(tickets.eventId, eventId), gt(tickets.updatedSeq, BigInt(cursor))))
+          .orderBy(asc(tickets.updatedSeq));
+        const last = rows.at(-1);
+        const body: Manifest = {
+          eventId,
+          cursor,
+          nextCursor: last ? last.updatedSeq.toString() : cursor,
+          tickets: rows.map((t) => ({
+            ticketId: t.id,
+            zona: t.zona,
+            status: t.revokedAt ? "revoked" : "valid",
+            updatedAt: t.updatedAt.toISOString(),
+          })),
+        };
+        res.set("Cache-Control", "no-store").json(body);
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  return router;
+}
