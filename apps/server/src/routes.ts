@@ -12,6 +12,7 @@ import { currentDevice, deviceAuth, generateDeviceToken, hashToken, safeEqual } 
 import type { Db } from "./db.js";
 import { devices, gates, tickets } from "./schema.js";
 import { createConflictsRouter } from "./conflicts/routes.js";
+import { createStatsRouter } from "./stats.js";
 import { createSyncRouter } from "./sync.js";
 import { parsedQuery, validateBody, validateQuery } from "./validate.js";
 
@@ -124,6 +125,7 @@ export function createApiRouter({
 
   router.use(createSyncRouter(orm, now));
   router.use(createConflictsRouter({ orm, adminKey, now }));
+  router.use(createStatsRouter({ orm, adminKey, now }));
 
   return router;
 }
