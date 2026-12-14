@@ -10,9 +10,13 @@ export interface AppDeps {
   orm?: Db;
   /** Clave de pareo de dispositivos (`PAIRING_KEY`). */
   pairingKey?: string | undefined;
+  /** Clave de supervisor (`ADMIN_KEY`) para las rutas de conflictos. */
+  adminKey?: string | undefined;
+  /** Reloj inyectable (desfase de dispositivos, `resolved_at`); por defecto la hora real. */
+  now?: (() => Date) | undefined;
 }
 
-export function createApp({ db, orm, pairingKey }: AppDeps): Express {
+export function createApp({ db, orm, pairingKey, adminKey, now }: AppDeps): Express {
   const app = express();
   app.disable("x-powered-by");
   app.use(helmet());
@@ -23,7 +27,7 @@ export function createApp({ db, orm, pairingKey }: AppDeps): Express {
     res.status(up ? 200 : 503).json({ status: "ok", db: up ? "up" : "down", api: API_VERSION });
   });
 
-  if (orm) app.use(`/api/${API_VERSION}`, createApiRouter({ orm, pairingKey }));
+  if (orm) app.use(`/api/${API_VERSION}`, createApiRouter({ orm, pairingKey, adminKey, now }));
 
   app.use((_req, res) => {
     res.status(404).json({ error: "not_found" });

@@ -103,12 +103,33 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 
 ### Fase 4 — Conflictos y políticas
 
-- [ ] Medición de desfase del reloj por dispositivo en cada sync
-- [ ] Ganador único por boleto: menor HLC corregido (`ACCEPTED` / `DUPLICATE_LOST`)
-- [ ] `FLAGGED` + registro en `conflicts` (puertas distintas < N s, revocado tarde, aforo)
-- [ ] Políticas por evento: entrada única, entrada/salida, checkpoints ordenados, aforo por sala
-- [ ] `GET /api/v1/events/:id/conflicts` y `POST /api/v1/conflicts/:id/resolve`
-- [ ] Tests escenarios 2, 4, 5, 6, 7 y 8
+- [x] Migración: `devices.clock_offset_ms/clock_synced_at`, `scans.clock_offset_ms/corrected_hlc`, `checkins.corrected_hlc`, `events.duplicate_window_s`, `gates.direction`, `conflicts.dedupe_key` (+ UNIQUE)
+- [x] Medición de desfase del reloj por dispositivo en cada sync (`now` inyectable; |desfase| > 24 h → 400)
+- [x] Motor puro `resolveTicket` / `resolveCapacity` (`src/conflicts/engine.ts`) + tests unitarios (orden de llegada no cambia el resultado)
+- [x] Sync recalcula por boleto afectado (locks consultivos) y reescribe `checkins`, estados de `scans` y `conflicts`
+- [x] Ganador único por boleto: menor HLC corregido (`ACCEPTED` / `DUPLICATE_LOST`)
+- [x] `FLAGGED` + registro en `conflicts` (puertas distintas < N s, revocado tarde, fuera de orden, aforo)
+- [x] Políticas por evento: entrada única, entrada/salida, checkpoints ordenados, aforo por sala
+- [x] Esquemas shared `Conflict`, `ConflictList`, `ResolveConflictRequest`
+- [x] `GET /api/v1/events/:id/conflicts` y `POST /api/v1/conflicts/:id/resolve` (auth `ADMIN_KEY`)
+- [x] Tests escenarios 2, 4, 5, 6, 7 y 8 (+ escenarios 1 y 3 siguen en verde)
+
+#### Diseño Fase 4
+
+- **Desfase**: en cada lote `offsetMs = now() − deviceTime` (latencia ignorada; se asume constante desde el escaneo). Se guarda en `devices` (último) y en cada `scans.clock_offset_ms`. `createApp({ now? })` para tests. |offset| > 24 h → 400 `clock_skew_too_large`.
+- **HLC corregido**: `formatHlc({ wallMs: max(0, hlc.wallMs + offsetMs), counter, nodeId })` → `corrected_hlc` (string ordenable). Todo orden de conflictos usa `corrected_hlc`; su `wallMs` es la «hora corregida».
+- **Recalcular, no parchear**: por cada boleto válido tocado por el lote se cargan **todos** sus escaneos válidos y se recalcula de forma determinista (función pura): el resultado no depende del orden de llegada. Consecuencia aceptada: un escaneo que ya respondió `ACCEPTED` puede pasar a `DUPLICATE_LOST`/`FLAGGED` si llega tarde uno anterior; `REPLAY` devuelve el estado vigente.
+- **Escaneos candidatos**: los que pasan la validación de Fase 3 (firma, puerta, boleto, zona). `REJECTED` nunca se recalcula. Revocado deja de ser `REJECTED`: se decide en el motor.
+- **Reglas del motor por boleto** (escaneos ordenados por `corrected_hlc`):
+  - Revocado y hora corregida ≥ `revoked_at` → `FLAGGED revoked_late` (no gana, conflicto). Antes de la revocación → cuenta como válido.
+  - `single_entry` / `capacity`: el primero gana (`ACCEPTED`, checkin slot `entry`). Los siguientes: puerta distinta del ganador y diferencia < `duplicate_window_s` (def. 120) → `FLAGGED duplicate_gate` (conflicto con [ganador, este]); si no → `DUPLICATE_LOST`.
+  - `entry_exit`: `gates.direction` (`in`|`out`, null = `in`); estado inicial fuera. `in` estando fuera → `ACCEPTED` slot `in:<n>`; `in` estando dentro → regla de duplicado anterior respecto a la última entrada; `out` estando dentro → `ACCEPTED` slot `out:<n>`; `out` estando fuera → `FLAGGED out_of_order`.
+  - `checkpoints`: puerta sin `checkpoint_order` → `REJECTED not_checkpoint` (en validación). Por orden k el primero gana (slot `checkpoint:<k>`), los demás `DUPLICATE_LOST`. El ganador de k queda `FLAGGED out_of_order` (conserva checkin, su tiempo cuenta) si algún orden j<k del evento no tiene ganador o su ganador tiene `corrected_hlc` mayor.
+  - `capacity` (además): por sala (`gate.zone ?? gate.id`, límite = menor `gates.capacity` no nulo de la sala) y global (`events.capacity`), checkins ordenados por `corrected_hlc`; posición > límite → `FLAGGED over_capacity` (conserva checkin: entró; conflicto por escaneo).
+- **Escritura**: por boleto afectado se borran y reinsertan sus `checkins`, se actualizan los `scans.status/reason` que cambien. Conflictos con `dedupe_key` (`<kind>:<ticketId>:<scanIds ordenados>`): se borran los `open` del ámbito que ya no se deriven, se insertan los nuevos `ON CONFLICT DO NOTHING`; los `resolved` no se tocan ni se recrean.
+- **Concurrencia**: tras el lock del lote, `pg_advisory_xact_lock` por boleto (`hashtextextended(eventId||':'||ticketId)`) en orden ascendente; en política `capacity` un único lock por evento en su lugar.
+- **Supervisor**: `ADMIN_KEY` (env, `createApp({ adminKey })`), `Authorization: Bearer <ADMIN_KEY>` con comparación en tiempo constante; sin clave → 503 `admin_disabled`, mala → 401. `GET /events/:id/conflicts?status=open|resolved|all` (def. `open`) devuelve conflictos con sus escaneos (`scanId, gateId, deviceId, scannedAt, correctedHlc, status`). `POST /conflicts/:id/resolve` `{ decision: "approve"|"deny", note? }` → 200 con el conflicto; 404 si no existe; 409 `already_resolved`. Resolver solo registra la decisión (`resolution` jsonb + `resolved_at`); no cambia checkins.
+- **Escenario 8**: dispositivo revocado → 401 en lotes posteriores (ya lo da `deviceAuth`; solo test).
 
 ### Fase 5 — Simulador y reporte
 
@@ -156,3 +177,10 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
   - Por escaneo, en orden: `scanId` ya existe → `REPLAY` (`reason` = estado original, sin reinsertar). Si no: QR mal formado/firma mala/otro evento/ticketId distinto → `REJECTED` (`bad_qr:<motivo>`); puerta inexistente o de otro evento, o distinta de `device.gateId` si el dispositivo tiene puerta → `REJECTED` (`wrong_gate`); boleto desconocido → `REJECTED` (`unknown_ticket`); `gate.zone` no nula y ≠ `ticket.zona` → `REJECTED` (`wrong_zone`); boleto revocado → `REJECTED` (`revoked`; Fase 4 lo afina a `FLAGGED` revocado tarde). Válido → `INSERT checkins … ON CONFLICT (event_id, ticket_id, slot) DO NOTHING` con slot `entry`: insertado → `ACCEPTED`, si no → `DUPLICATE_LOST` (primero en llegar gana; Fase 4 pasa a menor HLC corregido). Todo escaneo se guarda en `scans` con su estado.
   - La clave pública del evento se importa una vez por lote (sin caché global por ahora).
   - **Implementado (Fase 3)**: `src/sync.ts` (`createSyncRouter`, montado en `routes.ts`). Desviaciones menores: (a) escaneo con puerta inexistente (`wrong_gate`) no cabe en `scans` por la FK: se guarda con la puerta del dispositivo si la tiene y, si no, solo queda en la respuesta del lote; (b) `REPLAY` dentro del mismo lote también cubre un `scanId` repetido (su `reason` es el estado del primero); (c) un `DUPLICATE_LOST` queda en `scans` como `DUPLICATE_LOST` (se inserta `ACCEPTED` y se actualiza al perder el `ON CONFLICT`); (d) `Idempotency-Key` ausente → 400 `idempotency_key_required`, distinta de `batchId` → 400 `idempotency_key_mismatch`; (e) `seedDatabase` gana `vipEvery` (0 = sin vip) y `revokeLast`; (f) helper `test/helpers/uuid.ts` (UUID v7 con node:crypto). Los tests de escenario 1 y 3 viven en `test/sync.test.ts`.
+- **Conflictos (Fase 4) implementado**: migración `0002_gifted_forge.sql` (backfill a mano de `corrected_hlc` = `hlc` y `dedupe_key`; enum `gate_direction`). Motor puro en `src/conflicts/engine.ts` (`resolveTicket`, `resolveCapacity`, `resolve`; desempate `(correctedHlc, scanId)`); rutas de supervisor en `src/conflicts/routes.ts`; esquemas en `packages/shared/src/conflict.ts` (`CONFLICT_KINDS` ahora vive en shared y `schema.ts` lo importa; `drizzle-kit` lee shared desde `dist/`: ejecutar `npx tsc -b packages/shared` antes de `db:generate`). Desviaciones y detalles:
+  - `now` es `() => Date` (en `createApp`/`createApiRouter`); se usa para el desfase y `resolved_at`. El test-helper `createTestContext({ now })` y `ctx.makeApp(over)` permiten reloj fijo y app sin `adminKey`. Los tests de Fase 3 usan el reloj `clock` del propio test (si no, el desfase respecto a su reloj falso superaría 24 h).
+  - El control de desfase (|offset| > 24 h → 400 `clock_skew_too_large`) ocurre dentro de la transacción tras mirar `idempotency_keys`: un reintento de un lote ya aplicado no falla aunque pase más de un día.
+  - Nueva razón `REJECTED not_checkpoint` solo en política `checkpoints` (puerta sin `checkpoint_order`). `REJECTED revoked` desaparece: ahora `FLAGGED revoked_late`.
+  - El motor con `capacity` recarga todos los escaneos no rechazados del evento en cada lote (O(evento)); aceptable al tamaño actual, optimizar si hace falta. Checkins y conflictos se reescriben solo para boletos cuyo conjunto deseado difiere del almacenado.
+  - `FLAGGED` guarda como `reason` el tipo de conflicto (`duplicate_gate`, `revoked_late`, `out_of_order`, `over_capacity`). Slots de `entry_exit`: `in:<n>` / `out:<n>` (n = ordinal de ese sentido).
+  - Rutas: id de conflicto no UUID → 404; `GET .../conflicts` sobre evento desconocido → lista vacía. Seed gana `policy`, `eventCapacity`, `duplicateWindowS`; IDs sin cambios. Tests de escenario con `test/helpers/scenario.ts`; escenarios 2, 4, 5, 6, 7, 8 en `test/scenarios.test.ts`, rutas en `test/conflicts.test.ts`, motor en `test/engine.test.ts`.
