@@ -29,6 +29,29 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 7. **Taller aforo 100**: dos puertas admiten 108 → sobreaforo y quién entró tras el límite.
 8. **Tablet robada**: dispositivo revocado → lotes posteriores 401.
 
+## Flujo de trabajo (Gitflow)
+
+- `main` ← `dev` ← `feature/*` | `fix/*` | `chore/*`. Toda rama sale de `dev` y vuelve a `dev` por PR; `dev` pasa a `main` por PR al cerrar un bloque estable, con tag `v0.x.0`.
+- `main` y `dev` protegidas: solo PR con CI en verde (`.github/workflows/ci.yml`: lint, typecheck, test con Postgres).
+- Ramas nombradas por lo que construyen; Conventional Commits en español, sin atribución a herramientas. Detalle en `CONTRIBUTING.md`.
+- Rama sugerida por fase pendiente:
+
+| Fase                  | Rama                                                         |
+| --------------------- | ------------------------------------------------------------ |
+| 1 — Contrato          | `feature/contrato-compartido` (Zod, HLC), `feature/firma-qr` |
+| 2 — Modelo/manifiesto | `feature/modelo-datos`, `feature/manifiesto`                 |
+| 3 — Sync              | `feature/sync-idempotente`                                   |
+| 4 — Conflictos        | `feature/resolucion-conflictos`                              |
+| 5 — Simulador         | `feature/simulador`                                          |
+
+### Flujo de trabajo — tareas
+
+- [x] `CLAUDE.md` fuera del repo (`.gitignore` + amend del commit inicial); `.env` nunca commiteado
+- [x] Ramas `dev` (desde `main`) y `chore/flujo-de-trabajo` (desde `dev`)
+- [x] CI GitHub Actions (Node 22, Postgres 16 como servicio) + plantilla de PR
+- [x] `CONTRIBUTING.md`, `LICENSE` (MIT), ADR 0001, README con diagrama, escenarios y roadmap
+- [ ] Crear repo remoto, push de `main`/`dev`, proteger ramas; cambiar `OWNER` en el badge del README; PR `chore/flujo-de-trabajo` → `dev`
+
 ## Fases
 
 ### Fase 0 — Base
@@ -43,7 +66,7 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - [x] `packages/shared` exporta `API_VERSION = "v1"`
 - [x] Vitest + Supertest: tests con BD simulada + test con BD real (se omite sin `DATABASE_URL`)
 - [x] Scripts raíz `dev`, `build`, `test`, `lint`, `typecheck`, `db:up`
-- [x] README, `CLAUDE.md`, este plan
+- [x] README, `CLAUDE.md` (local, no versionado), este plan
 
 ### Fase 1 — Contrato compartido
 
