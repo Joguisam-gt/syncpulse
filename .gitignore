@@ -9,3 +9,6 @@ coverage/
 
 # Guía local para agentes (no versionada)
 CLAUDE.md
+
+# Entorno local de Postman (tokens y QR del seed)
+postman/*.local.*

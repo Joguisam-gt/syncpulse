@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797257192143,
+      "tag": "0000_sudden_rage",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797257197358,
+      "tag": "0001_tickets_seq_trigger",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797258626429,
+      "tag": "0002_gifted_forge",
+      "breakpoints": true
+    }
+  ]
+}

@@ -4,9 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "tsx --conditions development src/index.ts"
+    "sim": "tsx --conditions development --env-file-if-exists=../../.env src/sim.ts",
+    "demo": "tsx --conditions development --env-file-if-exists=../../.env src/demo.ts",
+    "postman:env": "tsx --conditions development --env-file-if-exists=../../.env src/postman-env.ts"
   },
   "dependencies": {
-    "@syncpulse/shared": "*"
+    "@syncpulse/server": "*",
+    "@syncpulse/shared": "*",
+    "drizzle-orm": "^0.45.4"
   }
 }
