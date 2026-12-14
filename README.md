@@ -60,6 +60,8 @@ npm run db:up             # PostgreSQL 16 en Docker
 npm run dev               # http://localhost:3000/health
 ```
 
+Variables opcionales de `.env`: `WEB_ORIGIN` (p. ej. `http://localhost:5173`) activa CORS solo para ese origen (incluye preflight; expone `Idempotent-Replay`); sin ella no se emite ninguna cabecera CORS.
+
 Comprobaciones (las mismas que corre el CI):
 
 ```bash

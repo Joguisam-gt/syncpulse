@@ -165,9 +165,9 @@ Objetivo: una puerta real en el navegador (móvil/tablet) que parea, descarga el
 
 **6.0 — Backend: lo que la puerta necesita** (`feature/manifiesto-puerta`, apilada sobre `feature/simulador` hasta que se fusione el PR #9)
 
-- [ ] `uuidv7()` en shared con `globalThis.crypto.getRandomValues` (Node y navegador) + tests; el simulador y el helper de tests del servidor lo reutilizan
-- [ ] `ManifestSchema` gana `publicKey` (clave Ed25519 cruda base64url), `policy` y `gate` (`{ gateId, zone|null, direction } | null`, la puerta del dispositivo autenticado); servidor, simulador y colección de Postman al día + tests
-- [ ] CORS opcional en el servidor (`WEB_ORIGIN`; sin variable, sin CORS) para servir la web desde otro origen; en desarrollo se usa el proxy de Vite
+- [x] `uuidv7()` en shared con `globalThis.crypto.getRandomValues` (Node y navegador) + tests; el simulador y el helper de tests del servidor lo reutilizan
+- [x] `ManifestSchema` gana `publicKey` (clave Ed25519 cruda base64url), `policy` y `gate` (`{ gateId, zone|null, direction } | null`, la puerta del dispositivo autenticado); servidor, simulador y colección de Postman al día + tests
+- [x] CORS opcional en el servidor (`WEB_ORIGIN`; sin variable, sin CORS) para servir la web desde otro origen; en desarrollo se usa el proxy de Vite
 
 **6.1 — Base de `apps/web`** (`feature/web-puerta`)
 
@@ -260,3 +260,4 @@ Objetivo: una puerta real en el navegador (móvil/tablet) que parea, descarga el
   - Postman: `postman/SyncPulse.postman_collection.json` (v2.1) + plantilla `SyncPulse.postman_environment.json`; `npm run postman:env` siembra la BD de desarrollo y escribe `postman/SyncPulse.local.postman_environment.json` (ignorado por git) con tokens `seed-token-dev-a/b`, `ADMIN_KEY`/`PAIRING_KEY` del `.env` y QR del seed (`tkt-0001`, `tkt-0002`, revocado `tkt-0050`); con `--template` regenera la plantilla. Los asserts de la colección toleran ejecuciones repetidas (los boletos del seed no se reinician). Verificado contra el servidor real con un arnés propio (sin Postman CLI): estados HTTP y reintento idempotente OK.
   - CI ejecuta además `npm run demo -- all`.
 - PR #9 (`feature/simulador` → `dev`) abierto el 2026-12-14; pendiente de revisión y fusión por el usuario.
+- **Fase 6.0**: `uuidv7(ms?)` en shared (`src/uuid.ts`, solo `globalThis.crypto`); el helper de tests del servidor lo reexporta. El `uuidv7(ms, rng)` del simulador NO se sustituyó: usa el PRNG con semilla (reproducibilidad). `ManifestSchema` gana `publicKey`, `policy`, `gate` (`ManifestGateSchema`; `direction` null en BD → `"in"`); la ruta responde 404 si el evento no existe. CORS: middleware propio en `app.ts` (un solo origen, `Vary: Origin`, preflight 204; métodos GET/POST/OPTIONS), sin dependencia nueva; `WEB_ORIGIN` en `.env.example` y README.
