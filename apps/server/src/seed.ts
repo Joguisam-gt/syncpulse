@@ -36,6 +36,10 @@ export interface SeedOptions {
   publicKey?: string | undefined;
   /** Número de boletos (por defecto 50; el último queda revocado). */
   tickets?: number;
+  /** Cada cuántos boletos hay uno `vip` (por defecto 5; 0 = todos `general`). */
+  vipEvery?: number;
+  /** Si el último boleto queda revocado (por defecto true). */
+  revokeLast?: boolean;
 }
 
 export interface SeedResult {
@@ -49,6 +53,8 @@ export interface SeedResult {
 /** Siembra la BD de forma idempotente: repetirlo no duplica ni cambia los cursores. */
 export async function seedDatabase(db: Db, options: SeedOptions = {}): Promise<SeedResult> {
   const count = options.tickets ?? 50;
+  const vipEvery = options.vipEvery ?? 5;
+  const revokeLast = options.revokeLast ?? true;
   if (Boolean(options.privateKey) !== Boolean(options.publicKey)) {
     throw new Error("QR_PRIVATE_KEY y QR_PUBLIC_KEY deben definirse juntas (o ninguna).");
   }
@@ -71,7 +77,7 @@ export async function seedDatabase(db: Db, options: SeedOptions = {}): Promise<S
   const ticketRows: (typeof tickets.$inferInsert)[] = [];
   for (let n = 1; n <= count; n++) {
     const ticketId = seedTicketId(n);
-    const zona = n % 5 === 0 ? "vip" : "general";
+    const zona = vipEvery > 0 && n % vipEvery === 0 ? "vip" : "general";
     qrs.push({
       ticketId,
       zona,
@@ -81,7 +87,7 @@ export async function seedDatabase(db: Db, options: SeedOptions = {}): Promise<S
       id: ticketId,
       eventId: SEED_EVENT_ID,
       zona,
-      revokedAt: n === count ? new Date("2026-01-01T00:00:00Z") : null,
+      revokedAt: revokeLast && n === count ? new Date("2026-01-01T00:00:00Z") : null,
     });
   }
 

@@ -11,6 +11,7 @@ import {
 import { currentDevice, deviceAuth, generateDeviceToken, hashToken, safeEqual } from "./auth.js";
 import type { Db } from "./db.js";
 import { devices, gates, tickets } from "./schema.js";
+import { createSyncRouter } from "./sync.js";
 import { parsedQuery, validateBody, validateQuery } from "./validate.js";
 
 export interface RouteDeps {
@@ -110,6 +111,8 @@ export function createApiRouter({ orm, pairingKey }: RouteDeps): Router {
       }
     },
   );
+
+  router.use(createSyncRouter(orm));
 
   return router;
 }

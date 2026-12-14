@@ -18,6 +18,7 @@ const scan = (over: Record<string, unknown> = {}) => ({
   deviceId: "dev1",
   gateId: "gate-A",
   ticketId: "t-1",
+  qr: "SP1.payload.firma",
   scannedAt: "2026-05-01T08:02:10.000Z",
   hlc: HLC,
   ...over,
@@ -58,6 +59,9 @@ describe("ScanRecordSchema", () => {
     expect(ScanRecordSchema.safeParse(scan({ ticketId: "" })).success).toBe(false);
     expect(ScanRecordSchema.safeParse(scan({ gateId: "x".repeat(129) })).success).toBe(false);
     expect(ScanRecordSchema.safeParse(scan({ deviceId: "x".repeat(128) })).success).toBe(true);
+    expect(ScanRecordSchema.safeParse(scan({ qr: "" })).success).toBe(false);
+    expect(ScanRecordSchema.safeParse(scan({ qr: "x".repeat(1025) })).success).toBe(false);
+    expect(ScanRecordSchema.safeParse(scan({ qr: "x".repeat(1024) })).success).toBe(true);
   });
   it("rechaza HLC inválido y campos ausentes", () => {
     expect(ScanRecordSchema.safeParse(scan({ hlc: "1-2-3" })).success).toBe(false);
