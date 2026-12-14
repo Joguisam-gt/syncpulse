@@ -50,7 +50,7 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - [x] Ramas `dev` (desde `main`) y `chore/flujo-de-trabajo` (desde `dev`)
 - [x] CI GitHub Actions (Node 22, Postgres 16 como servicio) + plantilla de PR
 - [x] `CONTRIBUTING.md`, `LICENSE` (MIT), ADR 0001, README con diagrama, escenarios y roadmap
-- [ ] Crear repo remoto, push de `main`/`dev`, proteger ramas; cambiar `OWNER` en el badge del README; PR `chore/flujo-de-trabajo` → `dev`
+- [x] Crear repo remoto (`mrDesing502/syncpulse`), push de `main`/`dev`, proteger ramas; cambiar `OWNER` en el badge del README; PR `chore/flujo-de-trabajo` → `dev`
 
 ## Fases
 

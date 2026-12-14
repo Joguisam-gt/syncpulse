@@ -1,6 +1,6 @@
 # SyncPulse
 
-[![CI](https://github.com/Joguisam-gt/syncpulse/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/Joguisam-gt/syncpulse/actions/workflows/ci.yml)
+[![CI](https://github.com/mrDesing502/syncpulse/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/mrDesing502/syncpulse/actions/workflows/ci.yml)
 [![Licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
 
 Check-in **offline-first** para congresos y carreras.
