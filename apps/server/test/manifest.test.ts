@@ -44,6 +44,9 @@ describe.skipIf(!hasDb)("auth de dispositivo + GET manifest", () => {
       const m = ManifestSchema.parse(res.body);
       expect(m.eventId).toBe(SEED_EVENT_ID);
       expect(m.cursor).toBe("0");
+      expect(m.publicKey.length).toBeGreaterThan(0);
+      expect(m.policy).toBe("single_entry");
+      expect(m.gate).toEqual({ gateId: "gate-a", zone: "general", direction: "in" });
       expect(m.tickets).toHaveLength(5);
       expect(m.tickets.filter((t) => t.status === "revoked").map((t) => t.ticketId)).toEqual([
         "tkt-0005",

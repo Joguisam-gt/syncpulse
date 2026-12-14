@@ -11,3 +11,4 @@ export * from "./pairing.js";
 export * from "./conflict.js";
 export * from "./policy.js";
 export * from "./stats.js";
+export * from "./uuid.js";
