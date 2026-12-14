@@ -261,6 +261,10 @@ flowchart LR
 
 ## Arquitectura
 
+![Arquitectura de SyncPulse Backend](docs/arquitectura.svg)
+
+Fuente editable del diagrama: [`docs/arquitectura.html`](docs/arquitectura.html).
+
 - **API Express 5 con inyección de dependencias:** `createApp(deps)` permite testear con Supertest sin levantar un puerto.
 - **Monorepo con npm workspaces:** `apps/server`, `apps/simulator` y `packages/shared`.
 - **Contrato compartido:** los tipos y esquemas Zod viven en `packages/shared` y se reutilizan en el servidor, el simulador y el futuro frontend.
