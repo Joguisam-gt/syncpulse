@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import type { Express } from "express";
-import { createApp } from "../../src/app.js";
+import { createApp, type AppDeps } from "../../src/app.js";
 import { createDb, createPool, type Db } from "../../src/db.js";
 
 /**
@@ -11,6 +11,7 @@ import { createDb, createPool, type Db } from "../../src/db.js";
 export const hasDb = Boolean(process.env["DATABASE_URL"]);
 
 export const TEST_PAIRING_KEY = "test-pairing-key";
+export const TEST_ADMIN_KEY = "test-admin-key";
 
 /** Deriva la URL de la BD de tests: `TEST_DATABASE_URL` o `DATABASE_URL` con `_test` en el nombre. */
 export function testDatabaseUrl(env: Record<string, string | undefined> = process.env): string {
@@ -24,18 +25,33 @@ export function testDatabaseUrl(env: Record<string, string | undefined> = proces
 export interface TestContext {
   orm: Db;
   app: Express;
+  /** App adicional sobre la misma BD con otras dependencias (p. ej. sin `adminKey`). */
+  makeApp: (over: Partial<AppDeps>) => Express;
   /** Vacía todas las tablas de datos (llamar en `beforeEach`). */
   reset: () => Promise<void>;
   close: () => Promise<void>;
 }
 
-export function createTestContext(): TestContext {
+export interface TestContextOptions {
+  /** Reloj del servidor (desfase de dispositivos); por defecto la hora real. */
+  now?: () => Date;
+}
+
+export function createTestContext(options: TestContextOptions = {}): TestContext {
   const pool = createPool(testDatabaseUrl());
   const orm = createDb(pool);
-  const app = createApp({ db: pool, orm, pairingKey: TEST_PAIRING_KEY });
+  const base: AppDeps = {
+    db: pool,
+    orm,
+    pairingKey: TEST_PAIRING_KEY,
+    adminKey: TEST_ADMIN_KEY,
+    ...(options.now ? { now: options.now } : {}),
+  };
+  const app = createApp(base);
   return {
     orm,
     app,
+    makeApp: (over) => createApp({ ...base, ...over }),
     reset: async () => {
       await orm.execute(
         sql`TRUNCATE checkins, conflicts, idempotency_keys, scans, tickets, devices, gates, events RESTART IDENTITY CASCADE`,

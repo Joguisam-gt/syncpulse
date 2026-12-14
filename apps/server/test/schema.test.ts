@@ -59,6 +59,7 @@ describe.skipIf(!databaseUrl)("esquema y migraciones (BD real)", () => {
       ticketId: "t-1",
       scannedAt: new Date(),
       hlc: "0000000000001-000000-a",
+      correctedHlc: "0000000000001-000000-a",
       status: "ACCEPTED" as const,
     };
     await db.insert(scans).values(row);

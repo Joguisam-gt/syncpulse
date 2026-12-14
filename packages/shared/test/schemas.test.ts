@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   API_VERSION,
+  ConflictListSchema,
+  ConflictQuerySchema,
+  ConflictSchema,
+  ResolveConflictRequestSchema,
   ManifestSchema,
   MAX_SCANS_PER_BATCH,
   ScanRecordSchema,
@@ -143,5 +147,64 @@ describe("ManifestSchema", () => {
       ManifestSchema.safeParse(m({ tickets: [{ ...bad, status: "valid", updatedAt: "hoy" }] }))
         .success,
     ).toBe(false);
+  });
+});
+
+describe("esquemas de conflictos", () => {
+  const conflict = {
+    id: V4,
+    eventId: "evt",
+    ticketId: "t-1",
+    kind: "duplicate_gate",
+    status: "open",
+    scans: [
+      {
+        scanId: V7,
+        gateId: "gate-A",
+        deviceId: "dev1",
+        scannedAt: "2026-05-01T08:02:10.000Z",
+        correctedHlc: HLC,
+        status: "ACCEPTED",
+      },
+    ],
+    resolution: null,
+    createdAt: "2026-05-01T08:03:00.000Z",
+    resolvedAt: null,
+  };
+
+  it("Conflict y ConflictList válidos", () => {
+    expect(ConflictSchema.safeParse(conflict).success).toBe(true);
+    expect(ConflictListSchema.safeParse({ eventId: "evt", conflicts: [conflict] }).success).toBe(
+      true,
+    );
+    const resolved = {
+      ...conflict,
+      status: "resolved",
+      resolution: { decision: "deny", note: "QR compartido" },
+      resolvedAt: "2026-05-01T09:00:00.000Z",
+    };
+    expect(ConflictSchema.safeParse(resolved).success).toBe(true);
+  });
+  it("Conflict rechaza kind/status desconocidos y HLC inválido", () => {
+    expect(ConflictSchema.safeParse({ ...conflict, kind: "otro" }).success).toBe(false);
+    expect(ConflictSchema.safeParse({ ...conflict, status: "closed" }).success).toBe(false);
+    const bad = { ...conflict, scans: [{ ...conflict.scans[0], correctedHlc: "x" }] };
+    expect(ConflictSchema.safeParse(bad).success).toBe(false);
+  });
+  it("ResolveConflictRequest: decision approve|deny, note opcional", () => {
+    expect(ResolveConflictRequestSchema.safeParse({ decision: "approve" }).success).toBe(true);
+    expect(ResolveConflictRequestSchema.safeParse({ decision: "deny", note: "ok" }).success).toBe(
+      true,
+    );
+    expect(ResolveConflictRequestSchema.safeParse({ decision: "maybe" }).success).toBe(false);
+    expect(ResolveConflictRequestSchema.safeParse({}).success).toBe(false);
+    expect(
+      ResolveConflictRequestSchema.safeParse({ decision: "deny", note: "x".repeat(501) }).success,
+    ).toBe(false);
+  });
+  it("ConflictQuery: status por defecto open", () => {
+    expect(ConflictQuerySchema.parse({}).status).toBe("open");
+    expect(ConflictQuerySchema.parse({ status: "all" }).status).toBe("all");
+    expect(ConflictQuerySchema.safeParse({ status: "x" }).success).toBe(false);
   });
 });

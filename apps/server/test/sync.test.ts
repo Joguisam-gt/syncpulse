@@ -30,7 +30,7 @@ let clock = 1_765_000_000_000;
 let counter = 0;
 
 describe.skipIf(!hasDb)("POST /api/v1/sync/scans", () => {
-  const ctx = createTestContext();
+  const ctx = createTestContext({ now: () => new Date(clock) });
   let seed: SeedResult;
   let privateKey: CryptoKey;
 
@@ -142,7 +142,7 @@ describe.skipIf(!hasDb)("POST /api/v1/sync/scans", () => {
       // revoked: boleto general revocado (el 20 del seed es vip y caería en wrong_zone)
       await ctx.orm
         .update(tickets)
-        .set({ revokedAt: new Date() })
+        .set({ revokedAt: new Date(clock) })
         .where(eq(tickets.id, seedTicketId(19)));
       list.push(scan("dev-a", 19));
       const res = await post(batchOf("dev-a", list));
@@ -158,7 +158,7 @@ describe.skipIf(!hasDb)("POST /api/v1/sync/scans", () => {
         ["REJECTED", "unknown_ticket"],
         ["ACCEPTED", undefined],
         ["REJECTED", "wrong_zone"],
-        ["REJECTED", "revoked"],
+        ["FLAGGED", "revoked_late"],
       ]);
       expect((await totals()).checkins).toBe(1);
     });
@@ -179,7 +179,10 @@ describe.skipIf(!hasDb)("POST /api/v1/sync/scans", () => {
 
     it("DUPLICATE_LOST entre dos puertas", async () => {
       const a = scan("dev-a", 1);
-      const b = scan("dev-b", 1);
+      // 10 min después: fuera de la ventana de `duplicate_gate` (si no, sería FLAGGED).
+      const b = scan("dev-b", 1, {
+        hlc: formatHlc({ wallMs: clock + 600_000, counter: 0, nodeId: "dev-b" }),
+      });
       const r1 = await post(batchOf("dev-a", [a]), "dev-a");
       const r2 = await post(batchOf("dev-b", [b]), "dev-b");
       expect(SyncResponseSchema.parse(r1.body).results[0]?.status).toBe("ACCEPTED");
@@ -187,6 +190,30 @@ describe.skipIf(!hasDb)("POST /api/v1/sync/scans", () => {
       expect((await totals()).checkins).toBe(1);
       const [row] = await ctx.orm.select().from(scans).where(eq(scans.scanId, b.scanId));
       expect(row?.status).toBe("DUPLICATE_LOST");
+    });
+  });
+
+  describe("desfase de reloj", () => {
+    it("guarda el desfase en el dispositivo y en el escaneo", async () => {
+      const s = scan("dev-a", 1);
+      const b = batchOf("dev-a", [s], { deviceTime: new Date(clock - 5 * 60_000).toISOString() });
+      expect((await post(b)).status).toBe(200);
+      const [dev] = await ctx.orm.select().from(devices).where(eq(devices.id, "dev-a"));
+      expect(dev?.clockOffsetMs).toBe(5 * 60_000);
+      expect(dev?.clockSyncedAt).not.toBeNull();
+      const [row] = await ctx.orm.select().from(scans).where(eq(scans.scanId, s.scanId));
+      expect(row?.clockOffsetMs).toBe(5 * 60_000);
+      const wall = Number(s.hlc.slice(0, 13)) + 5 * 60_000;
+      expect(row?.correctedHlc).toBe(`${String(wall)}${s.hlc.slice(13)}`);
+    });
+    it("|desfase| > 24 h → 400 y no se aplica nada", async () => {
+      const b = batchOf("dev-a", [scan("dev-a", 1)], {
+        deviceTime: new Date(clock - 25 * 3_600_000).toISOString(),
+      });
+      const res = await post(b);
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ error: "clock_skew_too_large" });
+      expect(await totals()).toEqual({ checkins: 0, scans: 0 });
     });
   });
 
@@ -283,7 +310,11 @@ describe.skipIf(!hasDb)("POST /api/v1/sync/scans", () => {
     expect((await ctx.orm.select({ n: count() }).from(tickets))[0]?.n).toBe(2000);
 
     // Reescaneos en otra puerta: DUPLICATE_LOST, sin checkins nuevos.
-    const rescans = [1, 501, 1001, 1501].map((n, i) => mk(devs[(i + 1) % 4] ?? "dev-a", n));
+    const later = formatHlc({ wallMs: clock + 600_000, counter: 0, nodeId: "dev-x" });
+    const rescans = [1, 501, 1001, 1501].map((n, i) => ({
+      ...mk(devs[(i + 1) % 4] ?? "dev-a", n),
+      hlc: later,
+    }));
     for (const r of rescans) {
       const res = await post(batchOf(r.deviceId, [r]), r.deviceId);
       expect(SyncResponseSchema.parse(res.body).results[0]?.status).toBe("DUPLICATE_LOST");
