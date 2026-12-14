@@ -75,8 +75,8 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - [x] Esquema `SyncBatch` (batchId, deviceId, clock info, scans[]) + tests
 - [x] Esquema `ScanResult` (scanId + `ACCEPTED|REPLAY|DUPLICATE_LOST|REJECTED|FLAGGED` + motivo) + tests
 - [x] Esquema `Manifest` (tickets válidos/revocados + cursor) + tests
-- [ ] Formato del payload QR (`ticketId`, `eventId`, `zona`) y codificación
-- [ ] Firma y verificación Ed25519 del QR (node:crypto / WebCrypto) + tests (válido, alterado, clave errónea)
+- [x] Formato del payload QR (`ticketId`, `eventId`, `zona`) y codificación
+- [x] Firma y verificación Ed25519 del QR (node:crypto / WebCrypto) + tests (válido, alterado, clave errónea)
 - [x] Utilidad HLC (tick/receive/compare) + tests
 - [x] Middleware de validación Zod en el servidor (400 con detalles)
 
@@ -138,3 +138,4 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - **HLC como string ordenable**: `wallMs(13)-counter(6)-nodeId` (nodeId `[A-Za-z0-9_-]{1,64}`); el orden lexicográfico coincide con `compare`. Funciones puras (`tick`, `receive`) con reloj inyectado; el contador desborda con `RangeError` en 999999.
 - **Lote**: máximo 500 escaneos (`MAX_SCANS_PER_BATCH`), todos con el `deviceId` del lote; `scanId` exige UUID v7, `batchId` UUID cualquiera. `reason` obligatorio en `REJECTED`/`FLAGGED`.
 - **Validación**: `validateBody` reemplaza `req.body` por el valor parseado; `validateQuery` lo deja en `res.locals.query` (en Express 5 `req.query` es de solo lectura), se lee con `parsedQuery(schema, res)`. Error 400 `{ error: "validation_error", details: [{ path, message }] }`.
+- **QR**: `SP1.<payload>.<firma>`; payload = base64url del JSON `{ v: 1, ticketId, eventId, zona }` (objeto estricto); firma Ed25519 (WebCrypto, sirve en Node y navegador) sobre los bytes ASCII de `SP1.<payload>`, así no hay que canonicalizar JSON. `verifyQr` comprueba la firma antes de parsear y devuelve `malformed | bad_signature | invalid_payload | wrong_event` (con `expectedEventId`). Clave pública cruda base64url (para puertas); privada PKCS#8 base64url (solo servidor, por env en Fase 2).
