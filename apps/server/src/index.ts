@@ -1,0 +1,22 @@
+import { createApp } from "./app.js";
+import { createPool } from "./db.js";
+
+const databaseUrl = process.env["DATABASE_URL"];
+if (!databaseUrl) {
+  console.error("Falta DATABASE_URL (copia .env.example a .env).");
+  process.exit(1);
+}
+const port = Number(process.env["PORT"] ?? 3000);
+
+const pool = createPool(databaseUrl);
+const server = createApp({ db: pool }).listen(port, () => {
+  console.log(`SyncPulse server escuchando en http://localhost:${port}`);
+});
+
+function shutdown(): void {
+  server.close(() => {
+    void pool.end().then(() => process.exit(0));
+  });
+}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

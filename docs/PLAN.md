@@ -1,0 +1,114 @@
+# SyncPulse — Plan
+
+## Objetivo
+
+En congresos y carreras la señal colapsa justo en la hora pico de entrada. SyncPulse permite que cada puerta valide y registre accesos **sin conexión** y luego sincronice **lotes** con un backend **idempotente** que **resuelve conflictos** (mismo QR en dos puertas offline). Primero backend + simulador de escenarios; frontend después.
+
+## Ideas clave del diseño
+
+1. QR firmado (Ed25519): `ticketId`, `eventId`, `zona` + firma; verificación offline con clave pública.
+2. Manifiesto incremental `GET /events/:id/manifest?since=cursor` (válidos/revocados).
+3. Escaneos solo-anexar: `scanId` (UUID v7 del dispositivo), `deviceId`, `gateId`, `ticketId`, `scannedAt`, `hlc`.
+4. Idempotencia: por lote (`Idempotency-Key = batchId`, respuesta guardada) y por escaneo (`scanId` PK).
+5. Conflictos deterministas: gana menor `hlc` corregido por desfase. Resultados: `ACCEPTED`, `REPLAY`, `DUPLICATE_LOST`, `REJECTED`, `FLAGGED` (crea conflicto para supervisor).
+6. Políticas por evento: entrada única, entrada/salida, checkpoints ordenados, aforo por sala.
+7. Dispositivos con token revocable.
+
+## Endpoints (v1)
+
+`POST /api/v1/devices/pair` · `GET /api/v1/events/:id/manifest?since=` · `POST /api/v1/sync/scans` · `GET /api/v1/events/:id/conflicts` · `POST /api/v1/conflicts/:id/resolve` · `GET /api/v1/events/:id/stats` · `GET /health`
+
+## Escenarios (cada uno = test + comando del simulador)
+
+1. **Congreso médico 7:45–8:30**: 2 000 asistentes, 4 puertas, Wi-Fi caído 40 min, lotes de 200 → 0 duplicados, 0 pérdidas.
+2. **QR compartido por WhatsApp**: Puerta A 8:02:10 y C 8:02:40 offline → A gana, C `FLAGGED`.
+3. **Respuesta perdida**: la puerta reintenta 3 veces → misma respuesta, sin duplicar.
+4. **Reloj desfasado**: tablet 5 min atrasada → la corrección por desfase/HLC evita que gane injustamente.
+5. **Reembolso de último minuto**: revocado tras descargar manifiesto → `FLAGGED` (revocado tarde).
+6. **Carrera 10K sin cobertura**: km 0, 5 y meta; meta sin km 5 → `FLAGGED`; tiempos ordenados por HLC.
+7. **Taller aforo 100**: dos puertas admiten 108 → sobreaforo y quién entró tras el límite.
+8. **Tablet robada**: dispositivo revocado → lotes posteriores 401.
+
+## Fases
+
+### Fase 0 — Base
+
+- [x] Repo git propio en `~/Desktop/syncpulse` (rama `main`)
+- [x] Monorepo npm workspaces: `packages/shared`, `apps/server`, `apps/simulator` (esqueleto)
+- [x] `tsconfig.base.json` estricto + tsconfig por paquete con project references
+- [x] ESLint flat (typescript-eslint strictTypeChecked) + Prettier
+- [x] `docker-compose.yml` Postgres 16 (puerto host 5433) + `.env.example` + `.gitignore`
+- [x] Servidor Express 5: `createApp`, helmet, `express.json({ limit: "1mb" })`, 404 y errores en JSON
+- [x] `GET /health` con `SELECT 1` → 200 `db:"up"` / 503 `db:"down"`
+- [x] `packages/shared` exporta `API_VERSION = "v1"`
+- [x] Vitest + Supertest: tests con BD simulada + test con BD real (se omite sin `DATABASE_URL`)
+- [x] Scripts raíz `dev`, `build`, `test`, `lint`, `typecheck`, `db:up`
+- [x] README, `CLAUDE.md`, este plan
+
+### Fase 1 — Contrato compartido
+
+- [ ] Añadir Zod a `packages/shared`
+- [ ] Esquema `ScanRecord` (scanId UUID v7, deviceId, gateId, ticketId, scannedAt, hlc) + tests
+- [ ] Esquema `SyncBatch` (batchId, deviceId, clock info, scans[]) + tests
+- [ ] Esquema `ScanResult` (scanId + `ACCEPTED|REPLAY|DUPLICATE_LOST|REJECTED|FLAGGED` + motivo) + tests
+- [ ] Esquema `Manifest` (tickets válidos/revocados + cursor) + tests
+- [ ] Formato del payload QR (`ticketId`, `eventId`, `zona`) y codificación
+- [ ] Firma y verificación Ed25519 del QR (node:crypto / WebCrypto) + tests (válido, alterado, clave errónea)
+- [ ] Utilidad HLC (tick/receive/compare) + tests
+- [ ] Middleware de validación Zod en el servidor (400 con detalles)
+
+### Fase 2 — Modelo y manifiesto
+
+- [ ] Drizzle ORM + drizzle-kit configurados contra Postgres de Docker
+- [ ] Tablas `events`, `gates`, `devices`, `tickets`
+- [ ] Tablas `scans` (PK `scan_id`), `checkins` (UNIQUE por boleto/política), `conflicts`, `idempotency_keys`
+- [ ] Migraciones versionadas + script `db:migrate`
+- [ ] Seed reproducible (evento, puertas, dispositivos, boletos firmados) + script `db:seed`
+- [ ] `POST /api/v1/devices/pair` → token de dispositivo
+- [ ] Auth por token de dispositivo (middleware) + revocación
+- [ ] `GET /api/v1/events/:id/manifest?since=` con cursor incremental + tests
+- [ ] Helper de tests de integración (BD limpia por test/suite)
+
+### Fase 3 — Sync idempotente
+
+- [ ] `POST /api/v1/sync/scans` valida `SyncBatch` y procesa en una transacción
+- [ ] Idempotencia por lote: `Idempotency-Key` guarda y devuelve la misma respuesta
+- [ ] Idempotencia por escaneo: `scanId` repetido → `REPLAY`
+- [ ] Validación de firma/zona/revocación → `REJECTED`
+- [ ] Test escenario 1 (congreso: 2 000 asistentes, 4 puertas, lotes de 200, 0 duplicados/pérdidas)
+- [ ] Test escenario 3 (respuesta perdida, 3 reintentos, respuesta idéntica)
+
+### Fase 4 — Conflictos y políticas
+
+- [ ] Medición de desfase del reloj por dispositivo en cada sync
+- [ ] Ganador único por boleto: menor HLC corregido (`ACCEPTED` / `DUPLICATE_LOST`)
+- [ ] `FLAGGED` + registro en `conflicts` (puertas distintas < N s, revocado tarde, aforo)
+- [ ] Políticas por evento: entrada única, entrada/salida, checkpoints ordenados, aforo por sala
+- [ ] `GET /api/v1/events/:id/conflicts` y `POST /api/v1/conflicts/:id/resolve`
+- [ ] Tests escenarios 2, 4, 5, 6, 7 y 8
+
+### Fase 5 — Simulador y reporte
+
+- [ ] `GET /api/v1/events/:id/stats` (ingresos por puerta/minuto, pendientes)
+- [ ] CLI simulador con parámetros (`--gates`, `--attendees`, `--offline`, `--chaos drop-response,clock-skew`)
+- [ ] Comandos de escenario `npm run demo -- congreso|carrera|...` con reporte final
+- [ ] Colección de Postman para la demo
+
+### Después
+
+- [ ] Frontend React + IndexedDB (Dexie) + Service Worker usando `packages/shared`
+
+## Verificación global
+
+- `docker compose up -d && npm test` → un test por escenario (1–8) en verde.
+- `npm run demo -- congreso` y `npm run demo -- carrera` → 0 duplicados y conflictos esperados.
+- Reenviar el mismo lote con `curl` dos veces → respuesta idéntica, check-ins sin cambio.
+
+## Decisiones y notas
+
+- **Puerto 5433** en el host: 5432 lo ocupa un Postgres local del equipo.
+- **Node 26 / TypeScript 6.0 / ESLint 10 / Vitest 5 / Express 5.3**; `engines` pide Node ≥ 22.
+- `@syncpulse/shared` usa la condición de export `development` → `src/` (tsx, Vitest, `customConditions` de tsc) y `dist/` en producción; no hace falta compilar shared para desarrollar.
+- `typecheck` = `tsc -b` (emite `dist/` incremental) + `tsc -p apps/server/test` (los tests no son proyecto compuesto).
+- `/health` devuelve además `api: "v1"`. El servidor recibe la BD por inyección (`createApp({ db })`).
+- `esbuild` tiene un postinstall pendiente de aprobar (`npm approve-scripts`); tsx funciona igual con el binario opcional.
