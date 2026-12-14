@@ -86,11 +86,11 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - [x] Tablas `events`, `gates`, `devices`, `tickets`
 - [x] Tablas `scans` (PK `scan_id`), `checkins` (UNIQUE por boleto/política), `conflicts`, `idempotency_keys`
 - [x] Migraciones versionadas + script `db:migrate`
-- [ ] Seed reproducible (evento, puertas, dispositivos, boletos firmados) + script `db:seed`
-- [ ] `POST /api/v1/devices/pair` → token de dispositivo
-- [ ] Auth por token de dispositivo (middleware) + revocación
-- [ ] `GET /api/v1/events/:id/manifest?since=` con cursor incremental + tests
-- [ ] Helper de tests de integración (BD limpia por test/suite)
+- [x] Seed reproducible (evento, puertas, dispositivos, boletos firmados) + script `db:seed`
+- [x] `POST /api/v1/devices/pair` → token de dispositivo
+- [x] Auth por token de dispositivo (middleware) + revocación
+- [x] `GET /api/v1/events/:id/manifest?since=` con cursor incremental + tests
+- [x] Helper de tests de integración (BD limpia por test/suite)
 
 ### Fase 3 — Sync idempotente
 
@@ -144,3 +144,8 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - **`checkins` UNIQUE(event_id, ticket_id, slot)**: `slot` lo calcula la política (`entry`, `checkpoint:<orden>`, `in:<n>`); así un boleto solo tiene un ganador por hueco. `scan_id` también único en `checkins`.
 - **Dispositivos**: `devices.token_hash` = SHA-256 hex del token (único); el token en claro nunca se guarda. `scans.ticket_id` sin FK (se registran QRs desconocidos); `conflicts.scan_ids` es `uuid[]` sin FK.
 - `typecheck` incluye `apps/server/tsconfig.tools.json` (drizzle.config.ts y scripts/); CI ejecuta `npm run db:migrate` antes de los tests.
+- **Helper de tests** (`apps/server/test/helpers/db.ts` + `test/global-setup.ts`): los tests de integración usan una BD aparte `<nombre>_test` (o `TEST_DATABASE_URL`), creada y migrada una vez por `globalSetup`, para no borrar datos de desarrollo; `createTestContext()` da `orm`, `app`, `reset()` (TRUNCATE + reinicio de `tickets_seq`) y `close()`. `fileParallelism: false` (BD compartida). Se omiten con `describe.skipIf(!hasDb)`.
+- **Seed** (`src/seed.ts`, `npm run db:seed`): IDs fijos (`evt-congreso-2026`, `gate-a/b/c`, `dev-a/b/c`, `dev-stolen` revocado, `tkt-0001..0050`, el último revocado, cada 5.º `vip`); idempotente (`ON CONFLICT DO NOTHING` en boletos para no mover `updated_seq`; actualiza la clave pública del evento). Clave Ed25519 de `QR_PRIVATE_KEY`+`QR_PUBLIC_KEY` (ambas o ninguna); si faltan, genera un par efímero y lo imprime. Tokens de dispositivo del seed: `seed-token-<deviceId>` (solo desarrollo, públicos a propósito).
+- **Pareo**: `POST /api/v1/devices/pair` exige `pairingKey` (body, comparación en tiempo constante) igual a `PAIRING_KEY` del servidor (clave global de admin; sin ella 503 `pairing_disabled`; mala 401). Pendiente futuro: código por evento (requiere columna nueva). Token = 32 bytes aleatorios base64url (43 chars), se devuelve una vez (201); solo se guarda SHA-256 hex. Esquemas `PairRequest/PairResponse/ManifestQuery` en shared. `createApp({ db, orm?, pairingKey? })`: las rutas `/api/v1` solo se montan con `orm`.
+- **Auth** (`src/auth.ts`): `Authorization: Bearer <token>`, búsqueda por hash; 401 si falta, es inválido o `revoked_at` no es null. El dispositivo queda en `res.locals.device`.
+- **Manifiesto**: `since` opcional (entero como texto, `^\d{1,18}$`), `cursor` = `since ?? "0"`, `nextCursor` = mayor `updated_seq` devuelto o el mismo cursor; sin paginación (aceptable al tamaño de un evento). Dispositivo de otro evento → 403.

@@ -1,13 +1,18 @@
 import express, { type ErrorRequestHandler, type Express } from "express";
 import helmet from "helmet";
 import { API_VERSION } from "@syncpulse/shared";
-import { isDbUp, type Queryable } from "./db.js";
+import { isDbUp, type Db, type Queryable } from "./db.js";
+import { createApiRouter } from "./routes.js";
 
 export interface AppDeps {
   db: Queryable;
+  /** Drizzle; si falta, solo se monta `/health`. */
+  orm?: Db;
+  /** Clave de pareo de dispositivos (`PAIRING_KEY`). */
+  pairingKey?: string | undefined;
 }
 
-export function createApp({ db }: AppDeps): Express {
+export function createApp({ db, orm, pairingKey }: AppDeps): Express {
   const app = express();
   app.disable("x-powered-by");
   app.use(helmet());
@@ -17,6 +22,8 @@ export function createApp({ db }: AppDeps): Express {
     const up = await isDbUp(db);
     res.status(up ? 200 : 503).json({ status: "ok", db: up ? "up" : "down", api: API_VERSION });
   });
+
+  if (orm) app.use(`/api/${API_VERSION}`, createApiRouter({ orm, pairingKey }));
 
   app.use((_req, res) => {
     res.status(404).json({ error: "not_found" });

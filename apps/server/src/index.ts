@@ -1,5 +1,5 @@
 import { createApp } from "./app.js";
-import { createPool } from "./db.js";
+import { createDb, createPool } from "./db.js";
 
 const databaseUrl = process.env["DATABASE_URL"];
 if (!databaseUrl) {
@@ -9,7 +9,11 @@ if (!databaseUrl) {
 const port = Number(process.env["PORT"] ?? 3000);
 
 const pool = createPool(databaseUrl);
-const server = createApp({ db: pool }).listen(port, () => {
+const server = createApp({
+  db: pool,
+  orm: createDb(pool),
+  pairingKey: process.env["PAIRING_KEY"],
+}).listen(port, () => {
   console.log(`SyncPulse server escuchando en http://localhost:${port}`);
 });
 
