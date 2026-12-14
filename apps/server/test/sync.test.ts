@@ -13,6 +13,7 @@ import {
   type SyncResponse,
 } from "@syncpulse/shared";
 import { hashToken } from "../src/auth.js";
+import { MAX_SCAN_AGE_MS, MAX_SCAN_AHEAD_MS, correctHlc } from "../src/sync.js";
 import { checkins, devices, gates, scans, tickets } from "../src/schema.js";
 import {
   SEED_EVENT_ID,
@@ -180,9 +181,8 @@ describe.skipIf(!hasDb)("POST /api/v1/sync/scans", () => {
     it("DUPLICATE_LOST entre dos puertas", async () => {
       const a = scan("dev-a", 1);
       // 10 min después: fuera de la ventana de `duplicate_gate` (si no, sería FLAGGED).
-      const b = scan("dev-b", 1, {
-        hlc: formatHlc({ wallMs: clock + 600_000, counter: 0, nodeId: "dev-b" }),
-      });
+      clock += 600_000;
+      const b = scan("dev-b", 1);
       const r1 = await post(batchOf("dev-a", [a]), "dev-a");
       const r2 = await post(batchOf("dev-b", [b]), "dev-b");
       expect(SyncResponseSchema.parse(r1.body).results[0]?.status).toBe("ACCEPTED");
@@ -214,6 +214,74 @@ describe.skipIf(!hasDb)("POST /api/v1/sync/scans", () => {
       expect(res.status).toBe(400);
       expect(res.body).toEqual({ error: "clock_skew_too_large" });
       expect(await totals()).toEqual({ checkins: 0, scans: 0 });
+    });
+  });
+
+  describe("tiempo del escaneo acotado (bad_time)", () => {
+    const hlcAt = (wallMs: number, nodeId = "dev-a") => formatHlc({ wallMs, counter: 0, nodeId });
+    const DAY = 24 * 3_600_000;
+
+    it("HLC con wallMs 0 → REJECTED bad_time y el resto del lote se procesa", async () => {
+      const bad = scan("dev-a", 1, { hlc: hlcAt(0) });
+      const ok = scan("dev-a", 2);
+      const res = await post(batchOf("dev-a", [bad, ok]));
+      expect(res.status).toBe(200);
+      expect(SyncResponseSchema.parse(res.body).results).toEqual([
+        { scanId: bad.scanId, status: "REJECTED", reason: "bad_time" },
+        { scanId: ok.scanId, status: "ACCEPTED" },
+      ]);
+      const [row] = await ctx.orm.select().from(scans).where(eq(scans.scanId, bad.scanId));
+      expect(row).toMatchObject({ status: "REJECTED", reason: "bad_time" });
+      expect(await totals()).toEqual({ checkins: 1, scans: 2 });
+    });
+
+    it("HLC con wallMs enorme y desfase positivo → 200 (no 500), REJECTED bad_time", async () => {
+      const huge = scan("dev-a", 1, { hlc: hlcAt(9_999_999_999_999) });
+      const ok = scan("dev-a", 2);
+      // Reloj del dispositivo 1 s atrasado: offset +1000 haría desbordar el HLC corregido.
+      const b = batchOf("dev-a", [huge, ok], { deviceTime: new Date(clock - 1000).toISOString() });
+      const res = await post(b);
+      expect(res.status).toBe(200);
+      expect(SyncResponseSchema.parse(res.body).results.map((r) => [r.status, r.reason])).toEqual([
+        ["REJECTED", "bad_time"],
+        ["ACCEPTED", undefined],
+      ]);
+      const [row] = await ctx.orm.select().from(scans).where(eq(scans.scanId, huge.scanId));
+      expect(row?.correctedHlc.slice(0, 13)).toBe("9999999999999");
+    });
+
+    it("scannedAt fuera de [deviceTime − 7 d, deviceTime + 5 min] → bad_time", async () => {
+      const deviceMs = clock + 10;
+      const list = [
+        scan("dev-a", 1, { scannedAt: new Date(deviceMs - MAX_SCAN_AGE_MS - 1).toISOString() }),
+        scan("dev-a", 2, { scannedAt: new Date(deviceMs + MAX_SCAN_AHEAD_MS + 1).toISOString() }),
+        scan("dev-a", 3, {
+          scannedAt: new Date(deviceMs - 6 * DAY).toISOString(),
+          hlc: hlcAt(deviceMs - 6 * DAY),
+        }),
+        scan("dev-a", 4, {
+          scannedAt: new Date(deviceMs + MAX_SCAN_AHEAD_MS).toISOString(),
+          hlc: hlcAt(deviceMs + MAX_SCAN_AHEAD_MS),
+        }),
+        scan("dev-a", 5, { hlc: hlcAt(deviceMs + MAX_SCAN_AHEAD_MS + 1) }),
+      ];
+      const res = await post(
+        batchOf("dev-a", list, { deviceTime: new Date(deviceMs).toISOString() }),
+      );
+      expect(res.status).toBe(200);
+      expect(SyncResponseSchema.parse(res.body).results.map((r) => r.reason ?? r.status)).toEqual([
+        "bad_time",
+        "bad_time",
+        "ACCEPTED",
+        "ACCEPTED",
+        "bad_time",
+      ]);
+    });
+
+    it("correctHlc nunca sale de [0, 9999999999999]", () => {
+      expect(correctHlc(hlcAt(9_999_999_999_000), 5_000).slice(0, 13)).toBe("9999999999999");
+      expect(correctHlc(hlcAt(1_000), -5_000).slice(0, 13)).toBe("0000000000000");
+      expect(correctHlc(hlcAt(1_000), 500).slice(0, 13)).toBe("0000000001500");
     });
   });
 
@@ -310,11 +378,9 @@ describe.skipIf(!hasDb)("POST /api/v1/sync/scans", () => {
     expect((await ctx.orm.select({ n: count() }).from(tickets))[0]?.n).toBe(2000);
 
     // Reescaneos en otra puerta: DUPLICATE_LOST, sin checkins nuevos.
-    const later = formatHlc({ wallMs: clock + 600_000, counter: 0, nodeId: "dev-x" });
-    const rescans = [1, 501, 1001, 1501].map((n, i) => ({
-      ...mk(devs[(i + 1) % 4] ?? "dev-a", n),
-      hlc: later,
-    }));
+    // 10 min después (fuera de la ventana de `duplicate_gate`).
+    clock += 600_000;
+    const rescans = [1, 501, 1001, 1501].map((n, i) => mk(devs[(i + 1) % 4] ?? "dev-a", n));
     for (const r of rescans) {
       const res = await post(batchOf(r.deviceId, [r]), r.deviceId);
       expect(SyncResponseSchema.parse(res.body).results[0]?.status).toBe("DUPLICATE_LOST");

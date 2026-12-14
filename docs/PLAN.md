@@ -212,6 +212,18 @@ Objetivo: una puerta real en el navegador (móvil/tablet) que parea, descarga el
 
 - [ ] Servir la web desde el servidor en producción (o despliegue estático) y tag `v0.6.0`
 
+### Endurecimiento de seguridad (2026-12-14)
+
+Rama `fix/endurecimiento-seguridad`, un commit por hallazgo de la auditoría.
+
+- [x] (media) Claves y fuerza bruta: con `NODE_ENV=production` el servidor no arranca si `ADMIN_KEY`/`PAIRING_KEY` miden < 32 caracteres o contienen `change-me` (`src/config.ts`, `productionSecretErrors`; vacía = función desactivada, se permite). `express-rate-limit` en pareo y rutas de supervisor: 10 respuestas 401 por IP en 15 min → 429 `too_many_attempts` (un solo contador por IP para pareo + supervisor). `TRUST_PROXY` → `trust proxy` (desactivado por defecto; `parseTrustProxy`).
+- [x] (media) `db:seed` aborta con `NODE_ENV=production` salvo `ALLOW_SEED=1` (`seedBlockedReason`).
+- [x] (media) Hora del escaneo acotada: `scannedAt` o `wallMs` del HLC fuera de [`deviceTime` − 7 d, `deviceTime` + 5 min] → `REJECTED bad_time` (primera comprobación; el resto del lote sigue). `correctHlc` acota a [0, `MAX_HLC_WALL_MS`] (exportado desde shared). Los motivos de rechazo son strings libres (no hay enum en shared), así que no hubo tipo que ampliar.
+- [x] (baja) DoS: 60 lotes/min por dispositivo autenticado en `POST /sync/scans` → 429 `rate_limited` con `Retry-After`. Pool con `statement_timeout` 10 s, `lock_timeout` 5 s, `idle_in_transaction_session_timeout` 15 s (`createPool(url, timeouts?)`). El `lock_timeout` también corta la espera del lock consultivo del lote: se mapea a 503 `busy` + `Retry-After` (igual que `statement_timeout`) y el dispositivo reintenta el lote idempotente. Migraciones sin `statement_timeout`.
+- [x] (baja) Manejador de errores con códigos fijos: `invalid_json`, `payload_too_large` (413), `bad_request` (otros 4xx), `internal_error` (5xx).
+
+Notas: límites inyectables con `createApp({ rateLimits: { auth, sync } })` (`false` desactiva); los tests y el simulador (reloj virtual) los desactivan. Pendiente: el almacén de límites es en memoria (por proceso); con varias réplicas haría falta un store compartido (p. ej. Redis).
+
 ## Verificación global
 
 - `docker compose up -d && npm test` → un test por escenario (1–8) en verde.

@@ -10,14 +10,15 @@ export interface Hlc {
 const WALL_DIGITS = 13;
 const COUNTER_DIGITS = 6;
 const MAX_COUNTER = 10 ** COUNTER_DIGITS - 1;
-const MAX_WALL_MS = 10 ** WALL_DIGITS - 1;
+/** Mayor `wallMs` representable (13 dígitos). */
+export const MAX_HLC_WALL_MS = 10 ** WALL_DIGITS - 1;
 const NODE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const HLC_RE = /^(\d{13})-(\d{6})-([A-Za-z0-9_-]{1,64})$/;
 
 /** Serializa a `wallMs(13)-counter(6)-nodeId`; el orden lexicográfico equivale a `compare`. */
 export function formatHlc(hlc: Hlc): string {
   const { wallMs, counter, nodeId } = hlc;
-  if (!Number.isInteger(wallMs) || wallMs < 0 || wallMs > MAX_WALL_MS) {
+  if (!Number.isInteger(wallMs) || wallMs < 0 || wallMs > MAX_HLC_WALL_MS) {
     throw new RangeError("wallMs fuera de rango");
   }
   if (!Number.isInteger(counter) || counter < 0 || counter > MAX_COUNTER) {

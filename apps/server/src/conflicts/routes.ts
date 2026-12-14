@@ -16,6 +16,8 @@ export interface ConflictsDeps {
   orm: Db;
   adminKey: string | undefined;
   now: () => Date;
+  /** Limitador de intentos fallidos por IP; va antes de `adminAuth`. */
+  authLimiter: RequestHandler;
 }
 
 const BEARER = /^Bearer (.+)$/;
@@ -71,12 +73,13 @@ async function toConflicts(orm: Db, rows: ConflictRow[]): Promise<Conflict[]> {
   }));
 }
 
-export function createConflictsRouter({ orm, adminKey, now }: ConflictsDeps): Router {
+export function createConflictsRouter({ orm, adminKey, now, authLimiter }: ConflictsDeps): Router {
   const router = Router();
   const auth = adminAuth(adminKey);
 
   router.get(
     "/events/:id/conflicts",
+    authLimiter,
     auth,
     validateQuery(ConflictQuerySchema),
     async (req, res, next) => {
@@ -103,6 +106,7 @@ export function createConflictsRouter({ orm, adminKey, now }: ConflictsDeps): Ro
 
   router.post(
     "/conflicts/:id/resolve",
+    authLimiter,
     auth,
     validateBody(ResolveConflictRequestSchema),
     async (req, res, next) => {

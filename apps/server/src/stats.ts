@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import {
   CONFLICT_KINDS,
   SCAN_STATUSES,
@@ -16,6 +16,8 @@ export interface StatsDeps {
   orm: Db;
   adminKey: string | undefined;
   now: () => Date;
+  /** Limitador de intentos fallidos por IP; va antes de `adminAuth`. */
+  authLimiter: RequestHandler;
 }
 
 const zeroed = <K extends string>(keys: readonly K[]): Record<K, number> =>
@@ -132,10 +134,10 @@ export async function computeStats(
   };
 }
 
-export function createStatsRouter({ orm, adminKey, now }: StatsDeps): Router {
+export function createStatsRouter({ orm, adminKey, now, authLimiter }: StatsDeps): Router {
   const router = Router();
 
-  router.get("/events/:id/stats", adminAuth(adminKey), async (req, res, next) => {
+  router.get("/events/:id/stats", authLimiter, adminAuth(adminKey), async (req, res, next) => {
     try {
       const [event] = await orm
         .select()

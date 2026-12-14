@@ -1,5 +1,12 @@
+import { seedBlockedReason } from "../src/config.js";
 import { createDb, createPool } from "../src/db.js";
 import { seedDatabase } from "../src/seed.js";
+
+const blocked = seedBlockedReason();
+if (blocked) {
+  console.error(blocked);
+  process.exit(1);
+}
 
 const databaseUrl = process.env["DATABASE_URL"];
 if (!databaseUrl) {

@@ -8,7 +8,8 @@ if (!databaseUrl) {
   process.exit(1);
 }
 
-const pool = createPool(databaseUrl);
+// Sin statement_timeout: una migración (p. ej. un índice sobre una tabla grande) puede tardar.
+const pool = createPool(databaseUrl, { statementTimeoutMs: 0 });
 try {
   await runMigrations(createDb(pool), fileURLToPath(new URL("../drizzle", import.meta.url)));
   console.log("Migraciones aplicadas.");

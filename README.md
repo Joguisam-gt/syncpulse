@@ -90,14 +90,16 @@ Copia la plantilla y ajusta los valores en tu propio archivo `.env` (ignorado po
 cp .env.example .env
 ```
 
-| Variable                           | Para qué sirve                                                                                                                       | De dónde sacarla                                                                                |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                     | Conexión a PostgreSQL                                                                                                                | La plantilla ya apunta al Postgres de Docker en `localhost:5433`                                |
-| `PORT`                             | Puerto del servidor (por defecto `3000`)                                                                                             | Elige el que prefieras                                                                          |
-| `PAIRING_KEY`                      | Clave de pareo: quien la conozca puede registrar dispositivos (`POST /api/v1/devices/pair`). Sin ella el pareo responde `503`        | Define una propia; cambia el valor de ejemplo                                                   |
-| `ADMIN_KEY`                        | Clave de supervisor: protege conflictos y estadísticas (`Authorization: Bearer <ADMIN_KEY>`). Sin ella esas rutas responden `503`    | Define una propia; cambia el valor de ejemplo                                                   |
-| `WEB_ORIGIN`                       | Origen de la web (p. ej. `http://localhost:5173`) para activar CORS solo para ese origen. Sin ella no se emite ninguna cabecera CORS | Opcional; la URL donde se sirva el frontend                                                     |
-| `QR_PUBLIC_KEY` y `QR_PRIVATE_KEY` | Par Ed25519 del QR (ambas o ninguna)                                                                                                 | Opcional; si faltan, `npm run db:seed` genera un par efímero e imprime las líneas para pegarlas |
+| Variable                           | Para qué sirve                                                                                                                                                               | De dónde sacarla                                                                                                                                      |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                     | Conexión a PostgreSQL                                                                                                                                                        | La plantilla ya apunta al Postgres de Docker en `localhost:5433`                                                                                      |
+| `PORT`                             | Puerto del servidor (por defecto `3000`)                                                                                                                                     | Elige el que prefieras                                                                                                                                |
+| `PAIRING_KEY`                      | Clave de pareo: quien la conozca puede registrar dispositivos (`POST /api/v1/devices/pair`). Sin ella el pareo responde `503`                                                | Define una propia; cambia el valor de ejemplo. Con `NODE_ENV=production` el servidor no arranca si mide menos de 32 caracteres o contiene `change-me` |
+| `ADMIN_KEY`                        | Clave de supervisor: protege conflictos y estadísticas (`Authorization: Bearer <ADMIN_KEY>`). Sin ella esas rutas responden `503`                                            | Define una propia; cambia el valor de ejemplo. Con `NODE_ENV=production` el servidor no arranca si mide menos de 32 caracteres o contiene `change-me` |
+| `WEB_ORIGIN`                       | Origen de la web (p. ej. `http://localhost:5173`) para activar CORS solo para ese origen. Sin ella no se emite ninguna cabecera CORS                                         | Opcional; la URL donde se sirva el frontend                                                                                                           |
+| `TRUST_PROXY`                      | Valor de `trust proxy` de Express: de dónde sale la IP del cliente para el límite de intentos. Sin definir (o `false`) se usa la IP del socket y se ignora `X-Forwarded-For` | Opcional; solo detrás de un proxy inverso: número de saltos (`1`) o sus IPs/subredes (`loopback, 10.0.0.0/8`)                                         |
+| `ALLOW_SEED`                       | Con `NODE_ENV=production`, `npm run db:seed` aborta salvo `ALLOW_SEED=1` (el seed crea dispositivos con tokens públicos)                                                     | No la definas en producción; úsala solo si de verdad quieres sembrar esa base                                                                         |
+| `QR_PUBLIC_KEY` y `QR_PRIVATE_KEY` | Par Ed25519 del QR (ambas o ninguna)                                                                                                                                         | Opcional; si faltan, `npm run db:seed` genera un par efímero e imprime las líneas para pegarlas                                                       |
 
 > **Importante:** no subas claves reales ni el par Ed25519 de un evento real al repositorio.
 
@@ -116,7 +118,7 @@ npm run db:migrate
 npm run db:seed
 ```
 
-> **Nota:** el seed crea dispositivos de desarrollo con token `seed-token-<deviceId>` (`dev-a`, `dev-b`, `dev-c`); es **solo para desarrollo local**.
+> **Nota:** el seed crea dispositivos de desarrollo con token `seed-token-<deviceId>` (`dev-a`, `dev-b`, `dev-c`); es **solo para desarrollo local**. Con `NODE_ENV=production`, `npm run db:seed` se niega a correr salvo que se defina `ALLOW_SEED=1`.
 
 Para detener la base de datos:
 
@@ -261,6 +263,10 @@ flowchart LR
 
 ## Arquitectura
 
+![Arquitectura de SyncPulse Backend](docs/arquitectura.svg)
+
+Fuente editable del diagrama: [`docs/arquitectura.html`](docs/arquitectura.html).
+
 - **API Express 5 con inyección de dependencias:** `createApp(deps)` permite testear con Supertest sin levantar un puerto.
 - **Monorepo con npm workspaces:** `apps/server`, `apps/simulator` y `packages/shared`.
 - **Contrato compartido:** los tipos y esquemas Zod viven en `packages/shared` y se reutilizan en el servidor, el simulador y el futuro frontend.
@@ -287,13 +293,13 @@ La base de datos tiene 8 tablas, definidas en `apps/server/src/schema.ts`:
 
 **Resultado de cada escaneo**
 
-| Resultado        | Cuándo ocurre                                                                                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ACCEPTED`       | Primer escaneo válido del boleto (gana el menor HLC corregido)                                                                                               |
-| `REPLAY`         | El `scanId` ya existe: se devuelve el estado vigente sin reinsertar                                                                                          |
-| `DUPLICATE_LOST` | Escaneo válido que perdió frente a otro anterior                                                                                                             |
-| `REJECTED`       | QR mal formado o de firma inválida, otro evento, puerta incorrecta, boleto desconocido, zona incorrecta o puerta sin checkpoint en la política `checkpoints` |
-| `FLAGGED`        | Requiere revisión del supervisor y crea un conflicto: `duplicate_gate`, `revoked_late`, `out_of_order` u `over_capacity`                                     |
+| Resultado        | Cuándo ocurre                                                                                                                                                                                              |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ACCEPTED`       | Primer escaneo válido del boleto (gana el menor HLC corregido)                                                                                                                                             |
+| `REPLAY`         | El `scanId` ya existe: se devuelve el estado vigente sin reinsertar                                                                                                                                        |
+| `DUPLICATE_LOST` | Escaneo válido que perdió frente a otro anterior                                                                                                                                                           |
+| `REJECTED`       | Hora del escaneo fuera de rango (`bad_time`), QR mal formado o de firma inválida, otro evento, puerta incorrecta, boleto desconocido, zona incorrecta o puerta sin checkpoint en la política `checkpoints` |
+| `FLAGGED`        | Requiere revisión del supervisor y crea un conflicto: `duplicate_gate`, `revoked_late`, `out_of_order` u `over_capacity`                                                                                   |
 
 **Políticas por evento**
 
@@ -306,6 +312,7 @@ La base de datos tiene 8 tablas, definidas en `apps/server/src/schema.ts`:
 
 - El desempate usa el HLC corregido por el desfase del reloj del dispositivo, así que una tablet con la hora mal no gana por error.
 - Un boleto revocado después de descargar el manifiesto es `FLAGGED` (`revoked_late`) si el escaneo es posterior a la revocación.
+- La hora de cada escaneo (`scannedAt` y el `wallMs` de su HLC) debe caer entre 7 días antes y 5 minutos después de `deviceTime` del lote; si no, `REJECTED` (`bad_time`) y el resto del lote se procesa igual.
 - El lote admite como máximo 500 escaneos, todos con el `deviceId` del lote; `scanId` exige UUID v7.
 - Un dispositivo revocado recibe `401` en los lotes posteriores.
 - Resolver un conflicto solo registra la decisión del supervisor; no cambia los ingresos.
@@ -343,10 +350,15 @@ Todas las rutas de negocio cuelgan de `/api/v1`. Los errores devuelven JSON con 
 
 - **QR firmado con Ed25519:** el servidor revalida cada firma; la clave privada nunca se guarda en la base.
 - **Tokens de dispositivo:** 32 bytes aleatorios; solo se persiste su SHA-256 y se pueden revocar (`revoked_at`).
-- **Claves de pareo y de supervisor:** se comparan en tiempo constante; si no están configuradas, las rutas responden `503` (`pairing_disabled` o `admin_disabled`) y con una clave incorrecta `401`.
+- **Claves de pareo y de supervisor:** se comparan en tiempo constante; si no están configuradas, las rutas responden `503` (`pairing_disabled` o `admin_disabled`) y con una clave incorrecta `401`. En producción (`NODE_ENV=production`) deben tener **al menos 32 caracteres** y no contener `change-me`, o el servidor no arranca.
+- **Límite de intentos:** 10 respuestas `401` por IP cada 15 minutos en el pareo y las rutas de supervisor; después, `429` `{ "error": "too_many_attempts" }` hasta que vence la ventana. La IP depende de `TRUST_PROXY` (desactivado por defecto).
 - **Idempotencia protegida:** reutilizar un `batchId` con otro cuerpo devuelve `422`, y con el de otro dispositivo `403`.
 - **Aislamiento por evento:** un dispositivo solo puede leer el manifiesto de su evento y enviar lotes con su propio `deviceId`.
+- **Límite de lotes por dispositivo:** 60 lotes por minuto en `POST /api/v1/sync/scans` (clave = dispositivo autenticado); después, `429` `{ "error": "rate_limited" }` con `Retry-After`.
+- **Tiempos máximos en la base:** cada conexión fija `statement_timeout` 10 s, `lock_timeout` 5 s e `idle_in_transaction_session_timeout` 15 s. Si un lote espera demasiado por su lock o una sentencia se corta, responde `503` `{ "error": "busy" }` con `Retry-After` y el dispositivo reintenta el mismo lote (es idempotente).
+- **Errores sin detalles internos:** los errores devuelven códigos fijos (`invalid_json`, `payload_too_large` para cuerpos de más de 1 MB, `bad_request` para otros 4xx e `internal_error` para 5xx), nunca el mensaje de la excepción.
 - **Cabeceras y CORS:** `helmet` y, sin `WEB_ORIGIN`, ninguna cabecera CORS; con ella, solo ese origen.
+- **Seed protegido:** con `NODE_ENV=production`, `npm run db:seed` aborta salvo `ALLOW_SEED=1`.
 - **Secretos:** `.env` no se versiona y `.env.example` no contiene valores reales.
 
 ## Comandos disponibles

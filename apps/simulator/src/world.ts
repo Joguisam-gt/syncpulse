@@ -92,6 +92,8 @@ export async function createWorld(options: { databaseUrl?: string } = {}): Promi
     adminKey: ADMIN_KEY,
     pairingKey: PAIRING_KEY,
     now: () => new Date(clock),
+    // Reloj virtual: los límites por minuto real cortarían las simulaciones aceleradas.
+    rateLimits: { auth: false, sync: false },
   });
   const server = await new Promise<ReturnType<typeof app.listen>>((resolve, reject) => {
     const s = app.listen(0, "127.0.0.1", () => {
