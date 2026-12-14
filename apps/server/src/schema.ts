@@ -12,7 +12,12 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
-import { SCAN_STATUSES } from "@syncpulse/shared";
+import {
+  CONFLICT_KINDS,
+  CONFLICT_STATUSES,
+  GATE_DIRECTIONS,
+  SCAN_STATUSES,
+} from "@syncpulse/shared";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
@@ -23,15 +28,10 @@ export const scanStatus = pgEnum("scan_status", SCAN_STATUSES);
 export const EVENT_POLICIES = ["single_entry", "entry_exit", "checkpoints", "capacity"] as const;
 export const eventPolicy = pgEnum("event_policy", EVENT_POLICIES);
 
-export const CONFLICT_KINDS = [
-  "duplicate_gate",
-  "revoked_late",
-  "out_of_order",
-  "over_capacity",
-] as const;
 export const conflictKind = pgEnum("conflict_kind", CONFLICT_KINDS);
-
-export const conflictStatus = pgEnum("conflict_status", ["open", "resolved"]);
+export const conflictStatus = pgEnum("conflict_status", CONFLICT_STATUSES);
+/** Sentido de una puerta (política `entry_exit`); null = `in`. */
+export const gateDirection = pgEnum("gate_direction", GATE_DIRECTIONS);
 
 /**
  * Cursor del manifiesto: secuencia global que `tickets.updated_seq` consume en cada
@@ -46,6 +46,8 @@ export const events = pgTable("events", {
   policy: eventPolicy("policy").notNull().default("single_entry"),
   /** Aforo global (política `capacity`); null = sin límite. */
   capacity: integer("capacity"),
+  /** Ventana (s) en la que dos puertas distintas con el mismo boleto se marcan `duplicate_gate`. */
+  duplicateWindowS: integer("duplicate_window_s").notNull().default(120),
   /** Clave pública Ed25519 cruda en base64url (la privada nunca se guarda en BD). */
   publicKey: text("public_key").notNull(),
   createdAt: ts("created_at").notNull().defaultNow(),
@@ -64,6 +66,8 @@ export const gates = pgTable(
     checkpointOrder: integer("checkpoint_order"),
     /** Aforo de la sala/zona de esta puerta; null = sin límite. */
     capacity: integer("capacity"),
+    /** Sentido de la puerta (política `entry_exit`); null = entrada. */
+    direction: gateDirection("direction"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("gates_event_idx").on(t.eventId)],
@@ -81,6 +85,9 @@ export const devices = pgTable(
     /** SHA-256 hex del token; el token en claro nunca se persiste. */
     tokenHash: text("token_hash").notNull().unique(),
     revokedAt: ts("revoked_at"),
+    /** Último desfase medido (ms): hora del servidor − hora del dispositivo. */
+    clockOffsetMs: integer("clock_offset_ms"),
+    clockSyncedAt: ts("clock_synced_at"),
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [index("devices_event_idx").on(t.eventId)],
@@ -124,6 +131,10 @@ export const scans = pgTable(
     ticketId: text("ticket_id").notNull(),
     scannedAt: ts("scanned_at").notNull(),
     hlc: text("hlc").notNull(),
+    /** Desfase del dispositivo (ms) medido en el lote que trajo este escaneo. */
+    clockOffsetMs: integer("clock_offset_ms").notNull().default(0),
+    /** HLC con `wallMs` corregido por el desfase: clave de orden de los conflictos. */
+    correctedHlc: text("corrected_hlc").notNull(),
     status: scanStatus("status").notNull(),
     reason: text("reason"),
     batchId: uuid("batch_id"),
@@ -160,6 +171,7 @@ export const checkins = pgTable(
       .references(() => scans.scanId),
     slot: text("slot").notNull().default("entry"),
     hlc: text("hlc").notNull(),
+    correctedHlc: text("corrected_hlc").notNull(),
     checkedAt: ts("checked_at").notNull(),
   },
   (t) => [
@@ -179,12 +191,17 @@ export const conflicts = pgTable(
     kind: conflictKind("kind").notNull(),
     /** Escaneos implicados (sin FK por ser array; se validan en la app). */
     scanIds: uuid("scan_ids").array().notNull(),
+    /** `<kind>:<ticketId>:<scanIds ordenados>`: hace idempotente el recálculo. */
+    dedupeKey: text("dedupe_key").notNull(),
     status: conflictStatus("status").notNull().default("open"),
     resolution: jsonb("resolution"),
     createdAt: ts("created_at").notNull().defaultNow(),
     resolvedAt: ts("resolved_at"),
   },
-  (t) => [index("conflicts_event_status_idx").on(t.eventId, t.status)],
+  (t) => [
+    index("conflicts_event_status_idx").on(t.eventId, t.status),
+    unique("conflicts_dedupe_key_uq").on(t.dedupeKey),
+  ],
 );
 
 export const idempotencyKeys = pgTable(

@@ -13,6 +13,7 @@ const server = createApp({
   db: pool,
   orm: createDb(pool),
   pairingKey: process.env["PAIRING_KEY"],
+  adminKey: process.env["ADMIN_KEY"],
 }).listen(port, () => {
   console.log(`SyncPulse server escuchando en http://localhost:${port}`);
 });

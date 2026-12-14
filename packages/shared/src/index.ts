@@ -8,3 +8,4 @@ export * from "./scan-result.js";
 export * from "./manifest.js";
 export * from "./qr.js";
 export * from "./pairing.js";
+export * from "./conflict.js";

@@ -40,6 +40,12 @@ export interface SeedOptions {
   vipEvery?: number;
   /** Si el último boleto queda revocado (por defecto true). */
   revokeLast?: boolean;
+  /** Política del evento (por defecto `single_entry`). */
+  policy?: (typeof events.$inferInsert)["policy"];
+  /** Aforo global del evento (por defecto sin límite). */
+  eventCapacity?: number | null;
+  /** Ventana de `duplicate_gate` en segundos (por defecto la de la BD, 120). */
+  duplicateWindowS?: number;
 }
 
 export interface SeedResult {
@@ -94,7 +100,16 @@ export async function seedDatabase(db: Db, options: SeedOptions = {}): Promise<S
   await db.transaction(async (tx) => {
     await tx
       .insert(events)
-      .values({ id: SEED_EVENT_ID, name: "Congreso Médico 2026", publicKey })
+      .values({
+        id: SEED_EVENT_ID,
+        name: "Congreso Médico 2026",
+        publicKey,
+        ...(options.policy ? { policy: options.policy } : {}),
+        ...(options.eventCapacity !== undefined ? { capacity: options.eventCapacity } : {}),
+        ...(options.duplicateWindowS !== undefined
+          ? { duplicateWindowS: options.duplicateWindowS }
+          : {}),
+      })
       .onConflictDoUpdate({ target: events.id, set: { publicKey } });
     await tx
       .insert(gates)

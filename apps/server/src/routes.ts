@@ -11,6 +11,7 @@ import {
 import { currentDevice, deviceAuth, generateDeviceToken, hashToken, safeEqual } from "./auth.js";
 import type { Db } from "./db.js";
 import { devices, gates, tickets } from "./schema.js";
+import { createConflictsRouter } from "./conflicts/routes.js";
 import { createSyncRouter } from "./sync.js";
 import { parsedQuery, validateBody, validateQuery } from "./validate.js";
 
@@ -18,9 +19,18 @@ export interface RouteDeps {
   orm: Db;
   /** Clave de pareo; sin ella `POST /devices/pair` responde 503. */
   pairingKey?: string | undefined;
+  /** Clave de supervisor (`ADMIN_KEY`); sin ella las rutas de conflictos responden 503. */
+  adminKey?: string | undefined;
+  /** Reloj inyectable (tests). */
+  now?: (() => Date) | undefined;
 }
 
-export function createApiRouter({ orm, pairingKey }: RouteDeps): Router {
+export function createApiRouter({
+  orm,
+  pairingKey,
+  adminKey,
+  now = () => new Date(),
+}: RouteDeps): Router {
   const router = Router();
 
   router.post("/devices/pair", validateBody(PairRequestSchema), async (req, res, next) => {
@@ -112,7 +122,8 @@ export function createApiRouter({ orm, pairingKey }: RouteDeps): Router {
     },
   );
 
-  router.use(createSyncRouter(orm));
+  router.use(createSyncRouter(orm, now));
+  router.use(createConflictsRouter({ orm, adminKey, now }));
 
   return router;
 }
