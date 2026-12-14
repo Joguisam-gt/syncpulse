@@ -12,3 +12,4 @@ CLAUDE.md
 
 # Entorno local de Postman (tokens y QR del seed)
 postman/*.local.*
+.vercel
