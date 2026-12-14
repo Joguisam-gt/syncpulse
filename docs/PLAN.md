@@ -94,12 +94,12 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 
 ### Fase 3 — Sync idempotente
 
-- [ ] `POST /api/v1/sync/scans` valida `SyncBatch` y procesa en una transacción
-- [ ] Idempotencia por lote: `Idempotency-Key` guarda y devuelve la misma respuesta
-- [ ] Idempotencia por escaneo: `scanId` repetido → `REPLAY`
-- [ ] Validación de firma/zona/revocación → `REJECTED`
-- [ ] Test escenario 1 (congreso: 2 000 asistentes, 4 puertas, lotes de 200, 0 duplicados/pérdidas)
-- [ ] Test escenario 3 (respuesta perdida, 3 reintentos, respuesta idéntica)
+- [x] `POST /api/v1/sync/scans` valida `SyncBatch` y procesa en una transacción
+- [x] Idempotencia por lote: `Idempotency-Key` guarda y devuelve la misma respuesta
+- [x] Idempotencia por escaneo: `scanId` repetido → `REPLAY`
+- [x] Validación de firma/zona/revocación → `REJECTED`
+- [x] Test escenario 1 (congreso: 2 000 asistentes, 4 puertas, lotes de 200, 0 duplicados/pérdidas)
+- [x] Test escenario 3 (respuesta perdida, 3 reintentos, respuesta idéntica)
 
 ### Fase 4 — Conflictos y políticas
 
@@ -149,3 +149,10 @@ En congresos y carreras la señal colapsa justo en la hora pico de entrada. Sync
 - **Pareo**: `POST /api/v1/devices/pair` exige `pairingKey` (body, comparación en tiempo constante) igual a `PAIRING_KEY` del servidor (clave global de admin; sin ella 503 `pairing_disabled`; mala 401). Pendiente futuro: código por evento (requiere columna nueva). Token = 32 bytes aleatorios base64url (43 chars), se devuelve una vez (201); solo se guarda SHA-256 hex. Esquemas `PairRequest/PairResponse/ManifestQuery` en shared. `createApp({ db, orm?, pairingKey? })`: las rutas `/api/v1` solo se montan con `orm`.
 - **Auth** (`src/auth.ts`): `Authorization: Bearer <token>`, búsqueda por hash; 401 si falta, es inválido o `revoked_at` no es null. El dispositivo queda en `res.locals.device`.
 - **Manifiesto**: `since` opcional (entero como texto, `^\d{1,18}$`), `cursor` = `since ?? "0"`, `nextCursor` = mayor `updated_seq` devuelto o el mismo cursor; sin paginación (aceptable al tamaño de un evento). Dispositivo de otro evento → 403.
+- **Sync (Fase 3, diseño)**: la rama `feature/sync-idempotente` sale apilada sobre `feature/manifiesto` (PR #6 abierto); rebasar a `dev` cuando se fusione.
+  - `ScanRecord` gana `qr` (texto `SP1.…`, máx. 1024) para que el servidor revalide la firma; el `ticketId` del escaneo debe coincidir con el del payload.
+  - `POST /api/v1/sync/scans`: `deviceAuth` + `validateBody(SyncBatchSchema)`; `batch.deviceId` ≠ dispositivo autenticado → 403. Cabecera `Idempotency-Key` obligatoria e igual a `batchId` (si no, 400 `idempotency_key_mismatch`).
+  - Una transacción por lote con `pg_advisory_xact_lock(hashtextextended(batchId, 0))`: si `idempotency_keys` ya tiene el `batchId` → mismo `requestHash` (SHA-256 del JSON parseado) devuelve la respuesta guardada (200, cabecera `Idempotent-Replay: true`); otro hash → 422 `idempotency_key_reused`; clave de otro dispositivo → 403.
+  - Por escaneo, en orden: `scanId` ya existe → `REPLAY` (`reason` = estado original, sin reinsertar). Si no: QR mal formado/firma mala/otro evento/ticketId distinto → `REJECTED` (`bad_qr:<motivo>`); puerta inexistente o de otro evento, o distinta de `device.gateId` si el dispositivo tiene puerta → `REJECTED` (`wrong_gate`); boleto desconocido → `REJECTED` (`unknown_ticket`); `gate.zone` no nula y ≠ `ticket.zona` → `REJECTED` (`wrong_zone`); boleto revocado → `REJECTED` (`revoked`; Fase 4 lo afina a `FLAGGED` revocado tarde). Válido → `INSERT checkins … ON CONFLICT (event_id, ticket_id, slot) DO NOTHING` con slot `entry`: insertado → `ACCEPTED`, si no → `DUPLICATE_LOST` (primero en llegar gana; Fase 4 pasa a menor HLC corregido). Todo escaneo se guarda en `scans` con su estado.
+  - La clave pública del evento se importa una vez por lote (sin caché global por ahora).
+  - **Implementado (Fase 3)**: `src/sync.ts` (`createSyncRouter`, montado en `routes.ts`). Desviaciones menores: (a) escaneo con puerta inexistente (`wrong_gate`) no cabe en `scans` por la FK: se guarda con la puerta del dispositivo si la tiene y, si no, solo queda en la respuesta del lote; (b) `REPLAY` dentro del mismo lote también cubre un `scanId` repetido (su `reason` es el estado del primero); (c) un `DUPLICATE_LOST` queda en `scans` como `DUPLICATE_LOST` (se inserta `ACCEPTED` y se actualiza al perder el `ON CONFLICT`); (d) `Idempotency-Key` ausente → 400 `idempotency_key_required`, distinta de `batchId` → 400 `idempotency_key_mismatch`; (e) `seedDatabase` gana `vipEvery` (0 = sin vip) y `revokeLast`; (f) helper `test/helpers/uuid.ts` (UUID v7 con node:crypto). Los tests de escenario 1 y 3 viven en `test/sync.test.ts`.

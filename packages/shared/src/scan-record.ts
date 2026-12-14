@@ -9,6 +9,8 @@ export const ScanRecordSchema = z.object({
   deviceId: Id,
   gateId: Id,
   ticketId: Id,
+  /** QR escaneado (`SP1.…`): el servidor revalida la firma. */
+  qr: z.string().min(1).max(1024),
   scannedAt: z.iso.datetime({ offset: true }),
   hlc: HlcSchema,
 });
