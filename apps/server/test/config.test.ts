@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseTrustProxy, productionSecretErrors } from "../src/config.js";
+import { parseTrustProxy, productionSecretErrors, seedBlockedReason } from "../src/config.js";
 
 const strong = "x".repeat(32);
 
@@ -59,5 +59,20 @@ describe("parseTrustProxy", () => {
     expect(parseTrustProxy("true")).toBe(true);
     expect(parseTrustProxy("1")).toBe(1);
     expect(parseTrustProxy(" loopback, 10.0.0.0/8 ")).toBe("loopback, 10.0.0.0/8");
+  });
+});
+
+describe("seedBlockedReason", () => {
+  it("fuera de producción permite sembrar", () => {
+    expect(seedBlockedReason({})).toBeNull();
+    expect(seedBlockedReason({ NODE_ENV: "development" })).toBeNull();
+    expect(seedBlockedReason({ NODE_ENV: "test" })).toBeNull();
+  });
+
+  it("en producción lo bloquea salvo ALLOW_SEED=1", () => {
+    expect(seedBlockedReason({ NODE_ENV: "production" })).toMatch(/ALLOW_SEED=1/);
+    expect(seedBlockedReason({ NODE_ENV: "production", ALLOW_SEED: "true" })).not.toBeNull();
+    expect(seedBlockedReason({ NODE_ENV: "production", ALLOW_SEED: "0" })).not.toBeNull();
+    expect(seedBlockedReason({ NODE_ENV: "production", ALLOW_SEED: "1" })).toBeNull();
   });
 });

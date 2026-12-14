@@ -98,6 +98,7 @@ cp .env.example .env
 | `ADMIN_KEY`                        | Clave de supervisor: protege conflictos y estadísticas (`Authorization: Bearer <ADMIN_KEY>`). Sin ella esas rutas responden `503`                                            | Define una propia; cambia el valor de ejemplo. Con `NODE_ENV=production` el servidor no arranca si mide menos de 32 caracteres o contiene `change-me` |
 | `WEB_ORIGIN`                       | Origen de la web (p. ej. `http://localhost:5173`) para activar CORS solo para ese origen. Sin ella no se emite ninguna cabecera CORS                                         | Opcional; la URL donde se sirva el frontend                                                                                                           |
 | `TRUST_PROXY`                      | Valor de `trust proxy` de Express: de dónde sale la IP del cliente para el límite de intentos. Sin definir (o `false`) se usa la IP del socket y se ignora `X-Forwarded-For` | Opcional; solo detrás de un proxy inverso: número de saltos (`1`) o sus IPs/subredes (`loopback, 10.0.0.0/8`)                                         |
+| `ALLOW_SEED`                       | Con `NODE_ENV=production`, `npm run db:seed` aborta salvo `ALLOW_SEED=1` (el seed crea dispositivos con tokens públicos)                                                     | No la definas en producción; úsala solo si de verdad quieres sembrar esa base                                                                         |
 | `QR_PUBLIC_KEY` y `QR_PRIVATE_KEY` | Par Ed25519 del QR (ambas o ninguna)                                                                                                                                         | Opcional; si faltan, `npm run db:seed` genera un par efímero e imprime las líneas para pegarlas                                                       |
 
 > **Importante:** no subas claves reales ni el par Ed25519 de un evento real al repositorio.
@@ -117,7 +118,7 @@ npm run db:migrate
 npm run db:seed
 ```
 
-> **Nota:** el seed crea dispositivos de desarrollo con token `seed-token-<deviceId>` (`dev-a`, `dev-b`, `dev-c`); es **solo para desarrollo local**.
+> **Nota:** el seed crea dispositivos de desarrollo con token `seed-token-<deviceId>` (`dev-a`, `dev-b`, `dev-c`); es **solo para desarrollo local**. Con `NODE_ENV=production`, `npm run db:seed` se niega a correr salvo que se defina `ALLOW_SEED=1`.
 
 Para detener la base de datos:
 
@@ -353,6 +354,7 @@ Todas las rutas de negocio cuelgan de `/api/v1`. Los errores devuelven JSON con 
 - **Idempotencia protegida:** reutilizar un `batchId` con otro cuerpo devuelve `422`, y con el de otro dispositivo `403`.
 - **Aislamiento por evento:** un dispositivo solo puede leer el manifiesto de su evento y enviar lotes con su propio `deviceId`.
 - **Cabeceras y CORS:** `helmet` y, sin `WEB_ORIGIN`, ninguna cabecera CORS; con ella, solo ese origen.
+- **Seed protegido:** con `NODE_ENV=production`, `npm run db:seed` aborta salvo `ALLOW_SEED=1`.
 - **Secretos:** `.env` no se versiona y `.env.example` no contiene valores reales.
 
 ## Comandos disponibles

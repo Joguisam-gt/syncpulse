@@ -42,3 +42,16 @@ export function parseTrustProxy(value: string | undefined): boolean | number | s
   if (/^\d+$/.test(v)) return Number(v);
   return v;
 }
+
+/**
+ * Guarda de `npm run db:seed`: el seed crea dispositivos con tokens públicos
+ * (`seed-token-<id>`), así que con `NODE_ENV=production` se bloquea salvo `ALLOW_SEED=1`.
+ * Devuelve el motivo del bloqueo o `null` si se puede sembrar.
+ */
+export function seedBlockedReason(env: Env = process.env): string | null {
+  if (env["NODE_ENV"] !== "production" || env["ALLOW_SEED"] === "1") return null;
+  return (
+    "db:seed bloqueado con NODE_ENV=production: crea dispositivos con tokens públicos " +
+    "(seed-token-<id>). Si de verdad quieres sembrar esta BD, usa ALLOW_SEED=1."
+  );
+}
