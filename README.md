@@ -6,10 +6,10 @@ Backend de **SyncPulse**, un sistema de check-in **offline-first** para congreso
 
 > **Repositorios del proyecto**
 >
-> | Repositorio             | Descripción                                                                                       | Enlace                                           |
-> | ----------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-> | **Backend** (este repo) | API Express, modelo de datos, contrato compartido, simulador de escenarios y colección de Postman | https://github.com/mrDesing502/syncpulse_backend |
-> | **Frontend**            | Aplicación web de puerta y supervisor (en preparación)                                            | En preparación                                   |
+> | Repositorio             | Descripción                                                                                       | Enlace                                            |
+> | ----------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+> | **Backend** (este repo) | API Express, modelo de datos, contrato compartido, simulador de escenarios y colección de Postman | https://github.com/mrDesing502/syncpulse_backend  |
+> | **Frontend**            | Aplicación web de puerta (PWA offline) y panel de supervisor                                      | https://github.com/mrDesing502/syncPulse_frontend |
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-43853D?style=for-the-badge&logo=node.js&logoColor=white)
@@ -97,6 +97,8 @@ cp .env.example .env
 | `PAIRING_KEY`                      | Clave de pareo: quien la conozca puede registrar dispositivos (`POST /api/v1/devices/pair`). Sin ella el pareo responde `503`                                                | Define una propia; cambia el valor de ejemplo. Con `NODE_ENV=production` el servidor no arranca si mide menos de 32 caracteres o contiene `change-me` |
 | `ADMIN_KEY`                        | Clave de supervisor: protege conflictos y estadísticas (`Authorization: Bearer <ADMIN_KEY>`). Sin ella esas rutas responden `503`                                            | Define una propia; cambia el valor de ejemplo. Con `NODE_ENV=production` el servidor no arranca si mide menos de 32 caracteres o contiene `change-me` |
 | `WEB_ORIGIN`                       | Origen de la web (p. ej. `http://localhost:5173`) para activar CORS solo para ese origen. Sin ella no se emite ninguna cabecera CORS                                         | Opcional; la URL donde se sirva el frontend                                                                                                           |
+| `DB_POOL_MAX`                      | Tamaño máximo del pool de conexiones (por defecto `10`). En Vercel conviene `1`-`3`                                                                                          | Opcional                                                                                                                                              |
+| `DB_SESSION_TIMEOUTS`              | `on`/`off`: enviar `statement_timeout` y otros límites como parámetros de conexión. Por defecto `on`, salvo con el pooler de Neon (host `-pooler`)                           | Opcional                                                                                                                                              |
 | `TRUST_PROXY`                      | Valor de `trust proxy` de Express: de dónde sale la IP del cliente para el límite de intentos. Sin definir (o `false`) se usa la IP del socket y se ignora `X-Forwarded-For` | Opcional; solo detrás de un proxy inverso: número de saltos (`1`) o sus IPs/subredes (`loopback, 10.0.0.0/8`)                                         |
 | `ALLOW_SEED`                       | Con `NODE_ENV=production`, `npm run db:seed` aborta salvo `ALLOW_SEED=1` (el seed crea dispositivos con tokens públicos)                                                     | No la definas en producción; úsala solo si de verdad quieres sembrar esa base                                                                         |
 | `QR_PUBLIC_KEY` y `QR_PRIVATE_KEY` | Par Ed25519 del QR (ambas o ninguna)                                                                                                                                         | Opcional; si faltan, `npm run db:seed` genera un par efímero e imprime las líneas para pegarlas                                                       |
@@ -139,6 +141,21 @@ npm run lint && npm run typecheck && npm test
 ```
 
 > **Nota:** el test con base de datos real de `/health` solo corre si hay `DATABASE_URL` (en `.env` o en el entorno); si no, se omite.
+
+## Despliegue en Vercel (función serverless + Neon)
+
+La API se despliega como una sola función de Node (`api/index.ts`, que exporta la app de Express). `vercel.json` reescribe todas las rutas (`/(.*)`) a `/api`, así que `/health` y `/api/v1/...` llegan a Express con su ruta original. `outputDirectory` apunta a `public/` (vacío, con `.gitkeep`) porque Vercel exige una carpeta de salida aunque no haya sitio estático.
+
+1. Crea una base en [Neon](https://neon.tech) y copia su cadena de conexión.
+2. Aplica las migraciones desde tu equipo (no corren en la función):
+
+   ```bash
+   DATABASE_URL='postgres://…neon.tech/…?sslmode=require' npm run db:migrate
+   ```
+
+3. En el proyecto de Vercel define `DATABASE_URL`, `PAIRING_KEY`, `ADMIN_KEY` (≥ 32 caracteres), `NODE_ENV=production`, `WEB_ORIGIN`, `TRUST_PROXY=1` y `DB_POOL_MAX=2`. El build usa `npm run build` (`tsc -b`).
+
+> Con la cadena _pooled_ de Neon (`-pooler`) los límites `statement_timeout`/`lock_timeout` no se envían como parámetros de conexión (PgBouncer puede rechazarlos); se pueden forzar con `DB_SESSION_TIMEOUTS=on` si tu conexión lo admite.
 
 ---
 

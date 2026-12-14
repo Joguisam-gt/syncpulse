@@ -5,6 +5,7 @@
 import { fileURLToPath } from "node:url";
 
 export { createApp, type AppDeps } from "./app.js";
+export { createAppFromEnv, type AppFromEnv } from "./bootstrap.js";
 export { createDb, createPool, type Db } from "./db.js";
 export { runMigrations } from "./migrate.js";
 export { hashToken } from "./auth.js";
