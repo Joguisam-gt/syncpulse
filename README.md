@@ -6,10 +6,10 @@ Backend de **SyncPulse**, un sistema de check-in **offline-first** para congreso
 
 > **Repositorios del proyecto**
 >
-> | Repositorio             | Descripción                                                                                       | Enlace                                           |
-> | ----------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-> | **Backend** (este repo) | API Express, modelo de datos, contrato compartido, simulador de escenarios y colección de Postman | https://github.com/mrDesing502/syncpulse_backend |
-> | **Frontend**            | Aplicación web de puerta y supervisor (en preparación)                                            | En preparación                                   |
+> | Repositorio             | Descripción                                                                                       | Enlace                                            |
+> | ----------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+> | **Backend** (este repo) | API Express, modelo de datos, contrato compartido, simulador de escenarios y colección de Postman | https://github.com/mrDesing502/syncpulse_backend  |
+> | **Frontend**            | Aplicación web de puerta (PWA offline) y panel de supervisor                                      | https://github.com/mrDesing502/syncPulse_frontend |
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Node.js](https://img.shields.io/badge/Node.js-43853D?style=for-the-badge&logo=node.js&logoColor=white)
