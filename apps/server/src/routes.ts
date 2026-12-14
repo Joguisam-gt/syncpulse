@@ -26,6 +26,8 @@ export interface RouteDeps {
   now?: (() => Date) | undefined;
   /** Limitador de intentos fallidos por IP (pareo y supervisor); por defecto ninguno. */
   authLimiter?: RequestHandler | undefined;
+  /** Limitador de lotes por dispositivo en `POST /sync/scans`; por defecto ninguno. */
+  syncLimiter?: RequestHandler | undefined;
 }
 
 const noLimit: RequestHandler = (_req, _res, next) => {
@@ -38,6 +40,7 @@ export function createApiRouter({
   adminKey,
   now = () => new Date(),
   authLimiter = noLimit,
+  syncLimiter = noLimit,
 }: RouteDeps): Router {
   const router = Router();
 
@@ -149,7 +152,7 @@ export function createApiRouter({
     },
   );
 
-  router.use(createSyncRouter(orm, now));
+  router.use(createSyncRouter(orm, now, syncLimiter));
   router.use(createConflictsRouter({ orm, adminKey, now, authLimiter }));
   router.use(createStatsRouter({ orm, adminKey, now, authLimiter }));
 

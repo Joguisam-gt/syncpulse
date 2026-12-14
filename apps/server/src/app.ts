@@ -2,7 +2,7 @@ import express, { type ErrorRequestHandler, type Express, type RequestHandler } 
 import helmet from "helmet";
 import { API_VERSION } from "@syncpulse/shared";
 import { isDbUp, type Db, type Queryable } from "./db.js";
-import { authLimiter, type RateLimits } from "./rate-limit.js";
+import { authLimiter, syncLimiter, type RateLimits } from "./rate-limit.js";
 import { createApiRouter } from "./routes.js";
 
 export interface AppDeps {
@@ -73,6 +73,7 @@ export function createApp({
         adminKey,
         now,
         authLimiter: authLimiter(rateLimits.auth),
+        syncLimiter: syncLimiter(rateLimits.sync),
       }),
     );
   }

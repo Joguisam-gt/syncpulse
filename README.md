@@ -354,6 +354,8 @@ Todas las rutas de negocio cuelgan de `/api/v1`. Los errores devuelven JSON con 
 - **Límite de intentos:** 10 respuestas `401` por IP cada 15 minutos en el pareo y las rutas de supervisor; después, `429` `{ "error": "too_many_attempts" }` hasta que vence la ventana. La IP depende de `TRUST_PROXY` (desactivado por defecto).
 - **Idempotencia protegida:** reutilizar un `batchId` con otro cuerpo devuelve `422`, y con el de otro dispositivo `403`.
 - **Aislamiento por evento:** un dispositivo solo puede leer el manifiesto de su evento y enviar lotes con su propio `deviceId`.
+- **Límite de lotes por dispositivo:** 60 lotes por minuto en `POST /api/v1/sync/scans` (clave = dispositivo autenticado); después, `429` `{ "error": "rate_limited" }` con `Retry-After`.
+- **Tiempos máximos en la base:** cada conexión fija `statement_timeout` 10 s, `lock_timeout` 5 s e `idle_in_transaction_session_timeout` 15 s. Si un lote espera demasiado por su lock o una sentencia se corta, responde `503` `{ "error": "busy" }` con `Retry-After` y el dispositivo reintenta el mismo lote (es idempotente).
 - **Cabeceras y CORS:** `helmet` y, sin `WEB_ORIGIN`, ninguna cabecera CORS; con ella, solo ese origen.
 - **Seed protegido:** con `NODE_ENV=production`, `npm run db:seed` aborta salvo `ALLOW_SEED=1`.
 - **Secretos:** `.env` no se versiona y `.env.example` no contiene valores reales.

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import {
   MAX_HLC_WALL_MS,
   SyncBatchSchema,
@@ -432,12 +432,29 @@ function finish(
   });
 }
 
-export function createSyncRouter(orm: Db, now: () => Date = () => new Date()): Router {
+/** Espera de lock o sentencia cortada por `lock_timeout`/`statement_timeout` (reintentable). */
+function isDbTimeout(err: unknown): boolean {
+  const codes = [err, (err as { cause?: unknown } | null)?.cause].map(
+    (e) => (e as { code?: unknown } | null | undefined)?.code,
+  );
+  return codes.includes("55P03") || codes.includes("57014");
+}
+
+const noLimit: RequestHandler = (_req, _res, next) => {
+  next();
+};
+
+export function createSyncRouter(
+  orm: Db,
+  now: () => Date = () => new Date(),
+  limiter: RequestHandler = noLimit,
+): Router {
   const router = Router();
 
   router.post(
     "/sync/scans",
     deviceAuth(orm),
+    limiter,
     validateBody(SyncBatchSchema),
     async (req, res, next) => {
       try {
@@ -501,6 +518,11 @@ export function createSyncRouter(orm: Db, now: () => Date = () => new Date()): R
             return;
         }
       } catch (err) {
+        // La transacción se deshizo entera: el dispositivo puede reintentar el mismo lote.
+        if (isDbTimeout(err)) {
+          res.set("Retry-After", "5").status(503).json({ error: "busy" });
+          return;
+        }
         next(err);
       }
     },
