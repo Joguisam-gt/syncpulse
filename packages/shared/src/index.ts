@@ -9,3 +9,5 @@ export * from "./manifest.js";
 export * from "./qr.js";
 export * from "./pairing.js";
 export * from "./conflict.js";
+export * from "./policy.js";
+export * from "./stats.js";

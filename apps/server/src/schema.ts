@@ -15,6 +15,7 @@ import {
 import {
   CONFLICT_KINDS,
   CONFLICT_STATUSES,
+  EVENT_POLICIES,
   GATE_DIRECTIONS,
   SCAN_STATUSES,
 } from "@syncpulse/shared";
@@ -24,8 +25,8 @@ const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" 
 /** Estados de escaneo: misma lista que `ScanStatusSchema` de shared. */
 export const scanStatus = pgEnum("scan_status", SCAN_STATUSES);
 
-/** Política de acceso del evento (Ideas clave 6). */
-export const EVENT_POLICIES = ["single_entry", "entry_exit", "checkpoints", "capacity"] as const;
+/** Política de acceso del evento: la lista vive en shared (Ideas clave 6). */
+export { EVENT_POLICIES };
 export const eventPolicy = pgEnum("event_policy", EVENT_POLICIES);
 
 export const conflictKind = pgEnum("conflict_kind", CONFLICT_KINDS);

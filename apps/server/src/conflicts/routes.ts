@@ -22,7 +22,7 @@ const BEARER = /^Bearer (.+)$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** `Authorization: Bearer <ADMIN_KEY>`; sin clave configurada → 503, mala → 401. */
-function adminAuth(adminKey: string | undefined): RequestHandler {
+export function adminAuth(adminKey: string | undefined): RequestHandler {
   return (req, res, next) => {
     if (!adminKey) {
       res.status(503).json({ error: "admin_disabled" });
