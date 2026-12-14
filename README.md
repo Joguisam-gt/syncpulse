@@ -356,6 +356,7 @@ Todas las rutas de negocio cuelgan de `/api/v1`. Los errores devuelven JSON con 
 - **Aislamiento por evento:** un dispositivo solo puede leer el manifiesto de su evento y enviar lotes con su propio `deviceId`.
 - **Límite de lotes por dispositivo:** 60 lotes por minuto en `POST /api/v1/sync/scans` (clave = dispositivo autenticado); después, `429` `{ "error": "rate_limited" }` con `Retry-After`.
 - **Tiempos máximos en la base:** cada conexión fija `statement_timeout` 10 s, `lock_timeout` 5 s e `idle_in_transaction_session_timeout` 15 s. Si un lote espera demasiado por su lock o una sentencia se corta, responde `503` `{ "error": "busy" }` con `Retry-After` y el dispositivo reintenta el mismo lote (es idempotente).
+- **Errores sin detalles internos:** los errores devuelven códigos fijos (`invalid_json`, `payload_too_large` para cuerpos de más de 1 MB, `bad_request` para otros 4xx e `internal_error` para 5xx), nunca el mensaje de la excepción.
 - **Cabeceras y CORS:** `helmet` y, sin `WEB_ORIGIN`, ninguna cabecera CORS; con ella, solo ese origen.
 - **Seed protegido:** con `NODE_ENV=production`, `npm run db:seed` aborta salvo `ALLOW_SEED=1`.
 - **Secretos:** `.env` no se versiona y `.env.example` no contiene valores reales.

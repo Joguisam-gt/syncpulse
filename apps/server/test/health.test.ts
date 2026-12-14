@@ -31,7 +31,26 @@ describe("GET /health (BD simulada)", () => {
       .set("Content-Type", "application/json")
       .send("{malo");
     expect(res.status).toBe(400);
-    expect(res.body).toHaveProperty("error");
+    expect(res.body).toEqual({ error: "invalid_json" });
+  });
+
+  it("413 payload_too_large si el cuerpo pasa de 1 MB", async () => {
+    const res = await request(createApp({ db: upDb }))
+      .post("/health")
+      .set("Content-Type", "application/json")
+      .send(JSON.stringify({ x: "a".repeat(1024 * 1024 + 1) }));
+    expect(res.status).toBe(413);
+    expect(res.body).toEqual({ error: "payload_too_large" });
+  });
+
+  it("otros 4xx del parser → bad_request, sin el mensaje interno", async () => {
+    const res = await request(createApp({ db: upDb }))
+      .post("/health")
+      .set("Content-Type", "application/json")
+      .set("Content-Encoding", "bogus")
+      .send("{}");
+    expect(res.status).toBe(415);
+    expect(res.body).toEqual({ error: "bad_request" });
   });
 });
 

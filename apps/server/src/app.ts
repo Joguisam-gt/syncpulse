@@ -42,6 +42,23 @@ function corsFor(origin: string): RequestHandler {
   };
 }
 
+function errorStatus(err: unknown): number {
+  const status = (err as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status >= 400 && status < 600 ? status : 500;
+}
+
+/** Código fijo para el cliente: nunca se devuelve `err.message` (puede filtrar detalles). */
+function errorCode(err: unknown): string {
+  const status = errorStatus(err);
+  if (status >= 500) {
+    console.error(err);
+    return "internal_error";
+  }
+  if ((err as { type?: unknown } | null)?.type === "entity.parse.failed") return "invalid_json";
+  if (status === 413) return "payload_too_large";
+  return "bad_request";
+}
+
 export function createApp({
   db,
   orm,
@@ -83,14 +100,7 @@ export function createApp({
   });
 
   const errorHandler: ErrorRequestHandler = (err: unknown, _req, res, _next) => {
-    const status =
-      typeof err === "object" && err !== null && "status" in err && typeof err.status === "number"
-        ? err.status
-        : 500;
-    if (status >= 500) console.error(err);
-    res
-      .status(status)
-      .json({ error: status >= 500 ? "internal_error" : (err as Error).message || "error" });
+    res.status(errorStatus(err)).json({ error: errorCode(err) });
   };
   app.use(errorHandler);
 
