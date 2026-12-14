@@ -293,13 +293,13 @@ La base de datos tiene 8 tablas, definidas en `apps/server/src/schema.ts`:
 
 **Resultado de cada escaneo**
 
-| Resultado        | Cuándo ocurre                                                                                                                                                |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ACCEPTED`       | Primer escaneo válido del boleto (gana el menor HLC corregido)                                                                                               |
-| `REPLAY`         | El `scanId` ya existe: se devuelve el estado vigente sin reinsertar                                                                                          |
-| `DUPLICATE_LOST` | Escaneo válido que perdió frente a otro anterior                                                                                                             |
-| `REJECTED`       | QR mal formado o de firma inválida, otro evento, puerta incorrecta, boleto desconocido, zona incorrecta o puerta sin checkpoint en la política `checkpoints` |
-| `FLAGGED`        | Requiere revisión del supervisor y crea un conflicto: `duplicate_gate`, `revoked_late`, `out_of_order` u `over_capacity`                                     |
+| Resultado        | Cuándo ocurre                                                                                                                                                                                              |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ACCEPTED`       | Primer escaneo válido del boleto (gana el menor HLC corregido)                                                                                                                                             |
+| `REPLAY`         | El `scanId` ya existe: se devuelve el estado vigente sin reinsertar                                                                                                                                        |
+| `DUPLICATE_LOST` | Escaneo válido que perdió frente a otro anterior                                                                                                                                                           |
+| `REJECTED`       | Hora del escaneo fuera de rango (`bad_time`), QR mal formado o de firma inválida, otro evento, puerta incorrecta, boleto desconocido, zona incorrecta o puerta sin checkpoint en la política `checkpoints` |
+| `FLAGGED`        | Requiere revisión del supervisor y crea un conflicto: `duplicate_gate`, `revoked_late`, `out_of_order` u `over_capacity`                                                                                   |
 
 **Políticas por evento**
 
@@ -312,6 +312,7 @@ La base de datos tiene 8 tablas, definidas en `apps/server/src/schema.ts`:
 
 - El desempate usa el HLC corregido por el desfase del reloj del dispositivo, así que una tablet con la hora mal no gana por error.
 - Un boleto revocado después de descargar el manifiesto es `FLAGGED` (`revoked_late`) si el escaneo es posterior a la revocación.
+- La hora de cada escaneo (`scannedAt` y el `wallMs` de su HLC) debe caer entre 7 días antes y 5 minutos después de `deviceTime` del lote; si no, `REJECTED` (`bad_time`) y el resto del lote se procesa igual.
 - El lote admite como máximo 500 escaneos, todos con el `deviceId` del lote; `scanId` exige UUID v7.
 - Un dispositivo revocado recibe `401` en los lotes posteriores.
 - Resolver un conflicto solo registra la decisión del supervisor; no cambia los ingresos.

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { Router } from "express";
 import {
+  MAX_HLC_WALL_MS,
   SyncBatchSchema,
   formatHlc,
   importQrPublicKey,
@@ -32,6 +33,10 @@ type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /** Un desfase mayor que esto (en cualquier sentido) se considera un reloj roto: 400. */
 export const MAX_CLOCK_SKEW_MS = 24 * 60 * 60 * 1000;
+/** Antigüedad máxima de un escaneo respecto a `deviceTime` del lote; más vieja → `bad_time`. */
+export const MAX_SCAN_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+/** Adelanto máximo de un escaneo respecto a `deviceTime` del lote; más → `bad_time`. */
+export const MAX_SCAN_AHEAD_MS = 5 * 60 * 1000;
 
 type Outcome =
   | { kind: "replayed"; response: SyncResponse }
@@ -50,11 +55,26 @@ function result(scanId: string, status: ScanStatus, reason?: string): ScanResult
 const lock = (tx: Tx, key: string) =>
   tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}::text, 0))`);
 
-/** HLC con `wallMs` corregido por el desfase del dispositivo (nunca negativo). */
-function correctHlc(hlc: string, offsetMs: number): string {
+/** HLC con `wallMs` corregido por el desfase del dispositivo, acotado a [0, MAX_HLC_WALL_MS]. */
+export function correctHlc(hlc: string, offsetMs: number): string {
   const parsed = parseHlc(hlc);
   if (!parsed) return hlc;
-  return formatHlc({ ...parsed, wallMs: Math.max(0, parsed.wallMs + offsetMs) });
+  const wallMs = Math.min(MAX_HLC_WALL_MS, Math.max(0, parsed.wallMs + offsetMs));
+  return formatHlc({ ...parsed, wallMs });
+}
+
+/**
+ * `scannedAt` y el `wallMs` del HLC deben caer en
+ * [deviceTime − MAX_SCAN_AGE_MS, deviceTime + MAX_SCAN_AHEAD_MS] (reloj del dispositivo).
+ */
+export function scanTimeInRange(
+  scan: Pick<ScanRecord, "scannedAt" | "hlc">,
+  deviceMs: number,
+): boolean {
+  const min = deviceMs - MAX_SCAN_AGE_MS;
+  const max = deviceMs + MAX_SCAN_AHEAD_MS;
+  const inRange = (ms: number | undefined) => ms !== undefined && ms >= min && ms <= max;
+  return inRange(Date.parse(scan.scannedAt)) && inRange(parseHlc(scan.hlc)?.wallMs);
 }
 
 type Pending =
@@ -97,6 +117,7 @@ async function processBatch(
   const publicKey = await importQrPublicKey(event.publicKey);
   const eventId = device.eventId;
   const isCapacity = event.policy === "capacity";
+  const deviceMs = Date.parse(batch.deviceTime);
 
   await tx
     .update(devices)
@@ -145,18 +166,20 @@ async function processBatch(
     }
     seenInBatch.add(scan.scanId);
 
-    let reason: string | undefined;
+    let reason: string | undefined = scanTimeInRange(scan, deviceMs) ? undefined : "bad_time";
     const gate = gateRows.get(scan.gateId);
     const ticket = ticketRows.get(scan.ticketId);
-    const qr = await verifyQr(scan.qr, publicKey, { expectedEventId: eventId });
-    if (!qr.ok) reason = `bad_qr:${qr.reason}`;
-    else if (qr.payload.ticketId !== scan.ticketId) reason = "bad_qr:ticket_mismatch";
-    else if (!gate || (device.gateId !== null && device.gateId !== scan.gateId))
-      reason = "wrong_gate";
-    else if (!ticket) reason = "unknown_ticket";
-    else if (gate.zone !== null && gate.zone !== ticket.zona) reason = "wrong_zone";
-    else if (event.policy === "checkpoints" && gate.checkpointOrder === null)
-      reason = "not_checkpoint";
+    if (reason === undefined) {
+      const qr = await verifyQr(scan.qr, publicKey, { expectedEventId: eventId });
+      if (!qr.ok) reason = `bad_qr:${qr.reason}`;
+      else if (qr.payload.ticketId !== scan.ticketId) reason = "bad_qr:ticket_mismatch";
+      else if (!gate || (device.gateId !== null && device.gateId !== scan.gateId))
+        reason = "wrong_gate";
+      else if (!ticket) reason = "unknown_ticket";
+      else if (gate.zone !== null && gate.zone !== ticket.zona) reason = "wrong_zone";
+      else if (event.policy === "checkpoints" && gate.checkpointOrder === null)
+        reason = "not_checkpoint";
+    }
     if (reason !== undefined) {
       rejected.push({ scan, reason });
       pending.push({ kind: "final", result: result(scan.scanId, "REJECTED", reason) });
