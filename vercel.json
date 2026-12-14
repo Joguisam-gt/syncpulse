@@ -1,7 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "npm ci --include=dev",
-  "buildCommand": "npm run build && DATABASE_URL=\"${DATABASE_URL_UNPOOLED:-$DATABASE_URL}\" npm run db:migrate",
+  "buildCommand": "npm run build && export DATABASE_URL=\"${DATABASE_URL_UNPOOLED:-$DATABASE_URL}\" && npm run db:migrate && if [ \"$ALLOW_SEED\" = \"1\" ]; then npm run db:seed; fi",
   "outputDirectory": "public",
-  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api"
+    }
+  ]
 }
