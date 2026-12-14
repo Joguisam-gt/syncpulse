@@ -26,7 +26,7 @@ Las decisiones de diseño están en [ADR 0001 — Offline-first con log de escan
 
 ## Escenarios
 
-Cada escenario será un test automático y un comando del simulador.
+Cada escenario es un test automático y un comando del simulador (`npm run demo -- <nombre>`).
 
 | #   | Escenario                  | Qué pasa                                                      | Resultado esperado                         |
 | --- | -------------------------- | ------------------------------------------------------------- | ------------------------------------------ |
@@ -43,9 +43,10 @@ Cada escenario será un test automático y un comando del simulador.
 
 | Paquete           | Qué es                                                   |
 | ----------------- | -------------------------------------------------------- |
-| `packages/shared` | Contrato cliente/servidor: tipos y esquemas Zod (Fase 1) |
+| `packages/shared` | Contrato cliente/servidor: tipos y esquemas Zod, QR, HLC |
 | `apps/server`     | API Express 5 + TypeScript + PostgreSQL                  |
-| `apps/simulator`  | CLI que reproduce los escenarios (esqueleto; Fase 5)     |
+| `apps/simulator`  | Simulador: escenarios 1–8 y congreso parametrizable      |
+| `postman/`        | Colección v2.1 y entorno para la demo manual             |
 | `docs/`           | Plan por fases y decisiones de arquitectura (ADR)        |
 
 ## Cómo correrlo
@@ -67,17 +68,45 @@ npm run lint && npm run typecheck && npm test
 
 El test con BD real de `/health` solo corre si hay `DATABASE_URL` (en `.env` o en el entorno); si no, se omite.
 
+## Demo
+
+El simulador levanta el servidor **en proceso** contra una BD propia (`<db>_demo`, o `DEMO_DATABASE_URL`), con reloj virtual y HTTP real: es reproducible y no toca la BD de desarrollo. Necesita `npm run db:up` y `.env`.
+
+```bash
+npm run demo -- --list                 # los 8 escenarios
+npm run demo -- congreso               # escenario 1 (2 000 asistentes, 4 puertas, 40 min offline)
+npm run demo -- carrera                # escenario 6 (km 0, km 5 y meta; FLAGGED fuera de orden)
+npm run demo -- all                    # los 8, con resumen; salida ≠ 0 si falla una expectativa
+npm run demo -- taller --attendees 60 --capacity 50 --chaos drop-response
+
+# Congreso parametrizable con caos (respuestas perdidas y relojes desfasados ±10 min)
+npm run sim -- --gates 4 --attendees 2000 --offline 40 --batch 200 \
+  --chaos drop-response,clock-skew --seed 1
+```
+
+Escenarios: `congreso`, `whatsapp`, `respuesta-perdida`, `reloj`, `reembolso`, `carrera`, `taller`, `tablet-robada`. Cada informe muestra escaneos enviados/aceptados/flagged/perdidos, reintentos e `Idempotent-Replay`, conflictos, ingresos por puerta y minuto (de `GET /events/:id/stats`) y expectativas ✓/✗; `--json` lo imprime en JSON. Los tests (`npm test`) corren los 8 escenarios en tamaño reducido contra la BD `_test`.
+
+### Postman
+
+Con el servidor en marcha (`npm run dev`, `ADMIN_KEY` y `PAIRING_KEY` en `.env`):
+
+```bash
+npm run postman:env    # siembra la BD de desarrollo y escribe postman/SyncPulse.local.postman_environment.json
+```
+
+Importa en Postman `postman/SyncPulse.postman_collection.json` y el entorno local (ignorado por git; `postman/SyncPulse.postman_environment.json` es la plantilla sin secretos) y ejecuta la colección en orden: salud, pareo, manifiesto, sync, **mismo lote repetido** (`Idempotent-Replay: true`), QR compartido en dos puertas, conflictos, resolución y estadísticas.
+
 ## Roadmap
 
-| Fase | Qué construye                                                     | Estado       |
-| ---- | ----------------------------------------------------------------- | ------------ |
-| 0    | Base del monorepo, `/health`, lint, tests                         | ✅ Hecha     |
-| 1    | Contrato compartido (Zod), firma QR Ed25519, HLC                  | ⏳ Siguiente |
-| 2    | Modelo de datos (Drizzle), emparejado de dispositivos, manifiesto | Pendiente    |
-| 3    | Sync idempotente (`POST /sync/scans`)                             | Pendiente    |
-| 4    | Resolución de conflictos y políticas por evento                   | Pendiente    |
-| 5    | Simulador de escenarios y estadísticas                            | Pendiente    |
-| —    | Frontend React + IndexedDB + Service Worker                       | Después      |
+| Fase | Qué construye                                                     | Estado   |
+| ---- | ----------------------------------------------------------------- | -------- |
+| 0    | Base del monorepo, `/health`, lint, tests                         | ✅ Hecha |
+| 1    | Contrato compartido (Zod), firma QR Ed25519, HLC                  | ✅ Hecha |
+| 2    | Modelo de datos (Drizzle), emparejado de dispositivos, manifiesto | ✅ Hecha |
+| 3    | Sync idempotente (`POST /sync/scans`)                             | ✅ Hecha |
+| 4    | Resolución de conflictos y políticas por evento                   | ✅ Hecha |
+| 5    | Simulador de escenarios y estadísticas                            | ✅ Hecha |
+| —    | Frontend React + IndexedDB + Service Worker                       | Después  |
 
 Detalle y tareas: [`docs/PLAN.md`](docs/PLAN.md).
 

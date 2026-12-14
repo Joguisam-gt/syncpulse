@@ -1,0 +1,743 @@
+{
+  "info": {
+    "_postman_id": "5b0f6f3e-7a1a-4d52-9f0e-9f6b1c2d7a10",
+    "name": "SyncPulse",
+    "description": "Demo de la API v1 de SyncPulse. Importa también el entorno `SyncPulse.postman_environment.json` (o genera el local con `npm run postman:env`) y ejecuta la colección en orden con el Collection Runner.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 y BD arriba\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().db).to.eql(\"up\"); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/health",
+          "host": ["{{baseUrl}}"],
+          "path": ["health"]
+        },
+        "description": "Estado del servidor y de la BD.",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    },
+    {
+      "name": "Parear dispositivo",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"201 con token\", () => { pm.response.to.have.status(201); const b = pm.response.json(); pm.expect(b.token).to.be.a(\"string\").with.length.above(20); pm.collectionVariables.set(\"pairedToken\", b.token); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/devices/pair",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "devices", "pair"]
+        },
+        "description": "Registra un dispositivo nuevo (requiere PAIRING_KEY). Guarda su token en `pairedToken`.",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"pairingKey\": \"{{pairingKey}}\",\n  \"eventId\": \"{{eventId}}\",\n  \"gateId\": \"{{gateId}}\",\n  \"name\": \"Tablet Postman\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Manifiesto",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 con boletos\", () => { pm.response.to.have.status(200); const b = pm.response.json(); pm.expect(b.tickets).to.be.an(\"array\").that.is.not.empty; pm.collectionVariables.set(\"nextCursor\", b.nextCursor); });"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/events/{{eventId}}/manifest?since=0",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "events", "{{eventId}}", "manifest"],
+          "query": [
+            {
+              "key": "since",
+              "value": "0"
+            }
+          ]
+        },
+        "description": "Boletos válidos/revocados desde el cursor. Para sincronización incremental usa `since={{nextCursor}}`.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{deviceToken}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Sync: lote con un escaneo",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const ms = Date.now();",
+              "const hex = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join(\"\");",
+              "const variant = () => \"89ab\"[Math.floor(Math.random() * 4)];",
+              "const uuid4 = () => `${hex(8)}-${hex(4)}-4${hex(3)}-${variant()}${hex(3)}-${hex(12)}`;",
+              "const t = ms.toString(16).padStart(12, \"0\");",
+              "const uuid7 = () => `${t.slice(0, 8)}-${t.slice(8)}-7${hex(3)}-${variant()}${hex(3)}-${hex(12)}`;",
+              "const env = (k) => pm.environment.get(k);",
+              "const deviceId = env(\"deviceId\");",
+              "const scan = {",
+              "  scanId: uuid7(),",
+              "  deviceId,",
+              "  gateId: env(\"gateId\"),",
+              "  ticketId: env(\"ticketId1\"),",
+              "  qr: env(\"qr1\"),",
+              "  scannedAt: new Date(ms + 0).toISOString(),",
+              "  hlc: `${String(ms + 0).padStart(13, \"0\")}-000000-${deviceId}`,",
+              "};",
+              "const batch = { batchId: uuid4(), deviceId, deviceTime: new Date(ms).toISOString(), hlc: `${String(ms).padStart(13, \"0\")}-000001-${deviceId}`, scans: [scan] };",
+              "pm.collectionVariables.set(\"batchId\", batch.batchId);",
+              "pm.collectionVariables.set(\"scanId\", scan.scanId);",
+              "pm.collectionVariables.set(\"batchBody\", JSON.stringify(batch));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 con el resultado del escaneo\", () => {",
+              "  pm.response.to.have.status(200);",
+              "  const b = pm.response.json();",
+              "  pm.expect(b.batchId).to.eql(pm.collectionVariables.get(\"batchId\"));",
+              "  pm.expect(b.results).to.have.length(1);",
+              "  pm.expect(b.results[0].scanId).to.eql(pm.collectionVariables.get(\"scanId\"));",
+              "  pm.expect([\"ACCEPTED\", \"DUPLICATE_LOST\", \"FLAGGED\", \"REJECTED\"]).to.include(b.results[0].status);",
+              "});",
+              "pm.test(\"primera entrega: sin Idempotent-Replay\", () => pm.response.to.not.have.header(\"Idempotent-Replay\"));",
+              "pm.collectionVariables.set(\"firstResponse\", pm.response.text());"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{batchId}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/sync/scans",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "sync", "scans"]
+        },
+        "description": "El pre-request genera `batchId` (Idempotency-Key), `scanId` UUID v7 y el HLC. Guarda el lote y la respuesta para el reintento.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{deviceToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Sync: mismo lote repetido (idempotente)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 con Idempotent-Replay: true\", () => { pm.response.to.have.status(200); pm.response.to.have.header(\"Idempotent-Replay\", \"true\"); });",
+              "pm.test(\"misma respuesta que la primera entrega\", () => pm.expect(pm.response.json()).to.eql(JSON.parse(pm.collectionVariables.get(\"firstResponse\"))));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{batchId}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/sync/scans",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "sync", "scans"]
+        },
+        "description": "Reenvía exactamente el mismo cuerpo y `Idempotency-Key`: el servidor devuelve la respuesta guardada con `Idempotent-Replay: true` y no duplica nada. Ejecuta antes «Sync: lote con un escaneo».",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{deviceToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Sync: QR compartido, puerta A",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const ms = Date.now();",
+              "const hex = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join(\"\");",
+              "const variant = () => \"89ab\"[Math.floor(Math.random() * 4)];",
+              "const uuid4 = () => `${hex(8)}-${hex(4)}-4${hex(3)}-${variant()}${hex(3)}-${hex(12)}`;",
+              "const t = ms.toString(16).padStart(12, \"0\");",
+              "const uuid7 = () => `${t.slice(0, 8)}-${t.slice(8)}-7${hex(3)}-${variant()}${hex(3)}-${hex(12)}`;",
+              "const env = (k) => pm.environment.get(k);",
+              "const deviceId = env(\"deviceId\");",
+              "const scan = {",
+              "  scanId: uuid7(),",
+              "  deviceId,",
+              "  gateId: env(\"gateId\"),",
+              "  ticketId: env(\"ticketId2\"),",
+              "  qr: env(\"qr2\"),",
+              "  scannedAt: new Date(ms + 0).toISOString(),",
+              "  hlc: `${String(ms + 0).padStart(13, \"0\")}-000000-${deviceId}`,",
+              "};",
+              "const batch = { batchId: uuid4(), deviceId, deviceTime: new Date(ms).toISOString(), hlc: `${String(ms).padStart(13, \"0\")}-000001-${deviceId}`, scans: [scan] };",
+              "pm.collectionVariables.set(\"batchId\", batch.batchId);",
+              "pm.collectionVariables.set(\"scanId\", scan.scanId);",
+              "pm.collectionVariables.set(\"batchBody\", JSON.stringify(batch));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"estado válido\", () => pm.expect([\"ACCEPTED\", \"DUPLICATE_LOST\", \"FLAGGED\", \"REJECTED\"]).to.include(pm.response.json().results[0].status));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{batchId}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/sync/scans",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "sync", "scans"]
+        },
+        "description": "Boleto 2 en la puerta A. Con «puerta B» a continuación (< 120 s) provoca un conflicto `duplicate_gate`.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{deviceToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Sync: QR compartido, puerta B",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const ms = Date.now();",
+              "const hex = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join(\"\");",
+              "const variant = () => \"89ab\"[Math.floor(Math.random() * 4)];",
+              "const uuid4 = () => `${hex(8)}-${hex(4)}-4${hex(3)}-${variant()}${hex(3)}-${hex(12)}`;",
+              "const t = ms.toString(16).padStart(12, \"0\");",
+              "const uuid7 = () => `${t.slice(0, 8)}-${t.slice(8)}-7${hex(3)}-${variant()}${hex(3)}-${hex(12)}`;",
+              "const env = (k) => pm.environment.get(k);",
+              "const deviceId = env(\"deviceIdB\");",
+              "const scan = {",
+              "  scanId: uuid7(),",
+              "  deviceId,",
+              "  gateId: env(\"gateIdB\"),",
+              "  ticketId: env(\"ticketId2\"),",
+              "  qr: env(\"qr2\"),",
+              "  scannedAt: new Date(ms + 30000).toISOString(),",
+              "  hlc: `${String(ms + 30000).padStart(13, \"0\")}-000000-${deviceId}`,",
+              "};",
+              "const batch = { batchId: uuid4(), deviceId, deviceTime: new Date(ms).toISOString(), hlc: `${String(ms).padStart(13, \"0\")}-000001-${deviceId}`, scans: [scan] };",
+              "pm.collectionVariables.set(\"batchId\", batch.batchId);",
+              "pm.collectionVariables.set(\"scanId\", scan.scanId);",
+              "pm.collectionVariables.set(\"batchBody\", JSON.stringify(batch));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"estado válido\", () => pm.expect([\"ACCEPTED\", \"DUPLICATE_LOST\", \"FLAGGED\", \"REJECTED\"]).to.include(pm.response.json().results[0].status));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{batchId}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/sync/scans",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "sync", "scans"]
+        },
+        "description": "El mismo QR en la puerta B 30 s después: el servidor lo marca FLAGGED `duplicate_gate` (si el boleto 2 no se había usado en otra ejecución).",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{deviceTokenB}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Sync: boleto revocado",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const ms = Date.now();",
+              "const hex = (n) => Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join(\"\");",
+              "const variant = () => \"89ab\"[Math.floor(Math.random() * 4)];",
+              "const uuid4 = () => `${hex(8)}-${hex(4)}-4${hex(3)}-${variant()}${hex(3)}-${hex(12)}`;",
+              "const t = ms.toString(16).padStart(12, \"0\");",
+              "const uuid7 = () => `${t.slice(0, 8)}-${t.slice(8)}-7${hex(3)}-${variant()}${hex(3)}-${hex(12)}`;",
+              "const env = (k) => pm.environment.get(k);",
+              "const deviceId = env(\"deviceId\");",
+              "const scan = {",
+              "  scanId: uuid7(),",
+              "  deviceId,",
+              "  gateId: env(\"gateId\"),",
+              "  ticketId: env(\"ticketRevoked\"),",
+              "  qr: env(\"qrRevoked\"),",
+              "  scannedAt: new Date(ms + 0).toISOString(),",
+              "  hlc: `${String(ms + 0).padStart(13, \"0\")}-000000-${deviceId}`,",
+              "};",
+              "const batch = { batchId: uuid4(), deviceId, deviceTime: new Date(ms).toISOString(), hlc: `${String(ms).padStart(13, \"0\")}-000001-${deviceId}`, scans: [scan] };",
+              "pm.collectionVariables.set(\"batchId\", batch.batchId);",
+              "pm.collectionVariables.set(\"scanId\", scan.scanId);",
+              "pm.collectionVariables.set(\"batchBody\", JSON.stringify(batch));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"FLAGGED (revocado) o REJECTED\", () => pm.expect([\"FLAGGED\", \"REJECTED\"]).to.include(pm.response.json().results[0].status));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{batchId}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/sync/scans",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "sync", "scans"]
+        },
+        "description": "El último boleto del seed está revocado: se marca FLAGGED `revoked_late` si se escaneó tras la revocación.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{deviceToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Sync: sin token → 401",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test(\"401 sin Authorization\", () => pm.response.to.have.status(401));"]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Idempotency-Key",
+            "value": "{{batchId}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/sync/scans",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "sync", "scans"]
+        },
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{{batchBody}}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Conflictos del evento",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 con lista\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json().conflicts).to.be.an(\"array\"); });",
+              "const open = pm.response.json().conflicts.find((c) => c.status === \"open\");",
+              "pm.collectionVariables.set(\"conflictId\", open ? open.id : \"00000000-0000-4000-8000-000000000000\");",
+              "pm.collectionVariables.set(\"hasOpenConflict\", open ? \"yes\" : \"no\");"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/events/{{eventId}}/conflicts?status=all",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "events", "{{eventId}}", "conflicts"],
+          "query": [
+            {
+              "key": "status",
+              "value": "all"
+            }
+          ]
+        },
+        "description": "Lista de conflictos (supervisor, ADMIN_KEY). Guarda el primero abierto en `conflictId`.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminKey}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Resolver conflicto",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const hasOpen = pm.collectionVariables.get(\"hasOpenConflict\") === \"yes\";",
+              "pm.test(hasOpen ? \"200 resuelto\" : \"404 si no hay conflicto abierto\", () => {",
+              "  if (hasOpen) { pm.response.to.have.status(200); pm.expect(pm.response.json().status).to.eql(\"resolved\"); }",
+              "  else pm.response.to.have.status(404);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/conflicts/{{conflictId}}/resolve",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "conflicts", "{{conflictId}}", "resolve"]
+        },
+        "description": "Registra la decisión del supervisor sobre el conflicto abierto de «Conflictos del evento» (404 si no había ninguno).",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminKey}}",
+              "type": "string"
+            }
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"deny\",\n  \"note\": \"Resuelto desde Postman\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "Estadísticas del evento",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"200 con las secciones del reporte\", () => {",
+              "  pm.response.to.have.status(200);",
+              "  const b = pm.response.json();",
+              "  [\"tickets\", \"scans\", \"checkins\", \"conflicts\", \"capacity\", \"gates\", \"devices\"].forEach((k) => pm.expect(b).to.have.property(k));",
+              "  pm.expect(b.eventId).to.eql(pm.environment.get(\"eventId\"));",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/events/{{eventId}}/stats",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "events", "{{eventId}}", "stats"]
+        },
+        "description": "Boletos admitidos/pendientes, escaneos por estado, conflictos, ingresos por puerta y minuto y estado de los dispositivos.",
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{adminKey}}",
+              "type": "string"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Estadísticas: sin clave → 401",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test(\"401 sin ADMIN_KEY\", () => pm.response.to.have.status(401));"]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/events/{{eventId}}/stats",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "events", "{{eventId}}", "stats"]
+        },
+        "description": "",
+        "auth": {
+          "type": "noauth"
+        }
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "batchId",
+      "value": ""
+    },
+    {
+      "key": "scanId",
+      "value": ""
+    },
+    {
+      "key": "batchBody",
+      "value": ""
+    },
+    {
+      "key": "firstResponse",
+      "value": ""
+    },
+    {
+      "key": "nextCursor",
+      "value": "0"
+    },
+    {
+      "key": "pairedToken",
+      "value": ""
+    },
+    {
+      "key": "conflictId",
+      "value": "00000000-0000-4000-8000-000000000000"
+    },
+    {
+      "key": "hasOpenConflict",
+      "value": "no"
+    }
+  ]
+}
